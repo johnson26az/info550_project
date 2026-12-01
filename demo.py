@@ -37,7 +37,7 @@ from algorithms import GreedyRandomAgent
 from algorithms import Word2VecAgent, BacktrackingWithForwardCheckingAgent
 #from algorithms import Node2VecRequirementsBacktrackingWithForwardCheckingAgent
 
-from problems import Specification
+#from problems import Specification
 
 from pathlib import Path
 
@@ -184,17 +184,14 @@ else:
         cw = Crossword(
             grid = crossword02["grid"], # loads the grid
             clues = crossword02["clues"], # loads the clues
+            word_bank = crossword02["word_bank"] # loads the word bank
         )
         cw.print_grid()
         #cw.print_clues()
         puzzle = CrosswordPuzzle(cw) # creating the crossword puzzle object
 
         bactrackingwforwardagent = BacktrackingWithForwardCheckingAgent(puzzle)
-
-        # for coverage testng
-        bactrackingwforwardagent.evaluate_domain_coverage(CORRECT_SOLUTION)
-        #exit(0)
-        
+       
         solution = bactrackingwforwardagent.solve()
 
         if solution:
@@ -202,6 +199,8 @@ else:
             bactrackingwforwardagent.print_solution(solution)
         else:
             print("\nAgent did not find a solution.")
+            print("Agent's last attempted solution:")
+            bactrackingwforwardagent.print_solution(solution)
 
         
         '''

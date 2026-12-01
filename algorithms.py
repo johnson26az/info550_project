@@ -331,11 +331,7 @@ import gensim.downloader as api
 import numpy as np
 import re, os, gc
 
-from crosswords.puzzle01 import crossword as test_crossword
-
-TOP_N = 50000 # number of candidate words to consider for each clue
-MULTIPLIER = 10 # multiplier for the number of candidates to consider before filtering by length and alphabetic characters
-
+TOP_DOMAIN_SIZE = 20 # number of candidate words to consider for each clue
 
 '''
 class that implements a Word2Vec agent with base functionalities.
@@ -344,11 +340,17 @@ NOTES: word2vec is good at predicting semantics between two words, once trained.
 class Word2VecAgent:
   def __init__(self, puzzle):
     self.puzzle = puzzle
-    # loading the pre-trained Word2Vec model from Google News dataset
-    self.model = self.load_model()
-    self.clue_vectors = {} # store the clue vectors for each clue in the puzzle
 
-    self.initialize_domains() # pre-compute the clue vectors and initialize the domains for each slot in the puzzle
+    print("Loading pre-trained Word2Vec model from Google News dataset...")
+    self.model = self.load_model()
+    self.clue_vectors = {} # store the clue vectors for each clue in the puzzle. variable -> clue vector
+
+    # precompute clue embeddings
+    self.compute_clue_vectors()
+
+    # rank the CSP domains using word2vec similarity scores
+    self.rank_domains()
+    print("Word2Vec preprocessing complete.")
 
     del self.model # free up memory by deleting the model after pre-computation
     gc.collect() # force garbage collection to free up memory
@@ -375,29 +377,63 @@ class Word2VecAgent:
   # compute cosine similarity between two vectors
   @staticmethod
   def cosine_similarity(vec1, vec2):
-    cosine_similarity = np.dot(vec1, vec2) / (np.linalg.norm(vec1) * np.linalg.norm(vec2))
-  
-    return cosine_similarity
+    norm1 = np.linalg.norm(vec1)
+    norm2 = np.linalg.norm(vec2)
+
+    if norm1 == 0 or norm2 == 0:
+      return 0.0
+
+    return np.dot(vec1, vec2) / (norm1 * norm2)
 
 
-  # reserve for generating the domains for all clues in the puzzle. this will be used to generate the domains for each slot in the puzzle.
-  def initialize_domains(self):
-    # pre-compute the clue vectors for each clue in the puzzle
-    print("Pre-computing clue vectors and initializing domains for each slot in the puzzle...")
-    
-    for direction, clues in self.puzzle.crossword.clues.items():
-      # compute the vector representation for each clue and store it in the clue_vectors dictionary
-      for clue_number, clue_text in clues.items():
-        variable = (direction, clue_number)
-        slot_length = self.puzzle.get_length(variable)
-    
-        self.clue_vectors[(direction, clue_number)] = (self.clue_to_vector(clue_text))
-    
-        # initializing the domains for each slot in the puzzle
-        self.puzzle.set_domain(variable, self.generate_domains_for_single_clue(clue_text, slot_length))
-    
-    print("Pre-computation complete.")
+  # computing the vector representation for each clue in the crossword puzzle using the Word2Vec model
+  def compute_clue_vectors(self):
+    print("Computing clue vectors...")
 
+    for variable in self.puzzle.variables:
+      clue = self.puzzle.get_clue(variable)
+      self.clue_vectors[variable] = self.clue_to_vector(clue)
+
+
+  # this function will rank the domains for each slot in the crossword puzzle based on the clue vectors and the word embeddings from the Word2Vec model.
+  def rank_domains(self):
+    print("Ranking domains...")
+
+    for variable in self.puzzle.variables:
+      ranked_domain = self.rank_domain(variable)
+
+      self.puzzle.set_domain(variable, ranked_domain)
+
+      # for debugging and analysis, print the top candidates for each slot
+      print(
+        f"{variable} "
+        f"({self.puzzle.get_length(variable)}) "
+        f"-> {ranked_domain[:5]}"
+      )
+
+    print("Domain ranking complete.")
+
+
+  # this function will rank the domain values for a given slot based on their similarity to the clue vector using cosine similarity.
+  def rank_domain(self, variable):
+    clue_vector = self.clue_vectors[variable]
+    domain = self.puzzle.get_domain(variable)
+    ranked = []
+
+    for word in domain:
+      word_vector = self.word_to_vector(word)
+
+      if word_vector is None:
+        score = -1.0
+      else:
+        score = self.cosine_similarity(clue_vector, word_vector)
+
+      ranked.append((word, score))
+
+    ranked.sort(key=lambda x: x[1], reverse=True)
+
+    return ranked
+      
 
   # this function to convert a clue into a vector representation using the Word2Vec model
   # returns the average vector of the words in the clue, or a zero vector if none of the words are in the model's vocabulary.
@@ -416,35 +452,14 @@ class Word2VecAgent:
     return np.mean(vectors, axis=0)
 
 
-  # getting the top most similar words to a given clue based on the Word2Vec model
-  # this uses gensim's built-in search for the most similar words in the model's vocabulary based on the clue vector.
-  def get_top_candidates(self, clue, top_n=100):
-    clue_vector = self.clue_to_vector(clue)
+  # this function will convert a word into its vector representation using the Word2Vec model
+  def word_to_vector(self, word):
+    token = word.lower()
 
-    # if the clue vector is zero (i.e., none of the words in the clue are in the model's vocabulary), return an empty list
-    if np.linalg.norm(clue_vector) == 0:
-      return []
+    if token in self.model:
+      return self.model[token]
 
-    # return the top N most similar words to the clue vector using the Word2Vec model
-    top_words = self.model.similar_by_vector(clue_vector, topn=top_n)
-    
-    return top_words
-
-
-  # generating the domains for a signel clue based on the clue text and the slot length.
-  # this will be used to generate the domains for each slot in the puzzle.
-  def generate_domains_for_single_clue(self, clue, slot_length, top_n=TOP_N):
-    candidates = self.get_top_candidates(clue, top_n * MULTIPLIER) # get more candidates to filter later
-
-    filtered = []
-
-    for word, score in candidates:
-      clean_word = word.replace("_", "")
-
-      if len(clean_word) == slot_length and clean_word.isalpha():
-        filtered.append((clean_word.upper(), score))
-
-    return filtered[:top_n] # return only the top N candidates after filtering
+    return None
 
 
 # a word2vec agent with CSP structure.
@@ -516,11 +531,12 @@ class CSPAgent(Word2VecAgent):
       unassigned,
       key=lambda variable: (
         len(domains[variable]),
-        -len(self.puzzle.get_neighbors(variable))
+        -self.puzzle.get_degree(variable)
       )
     )
 
 
+  # this will select the next unassigned variable (slot) based on the degree heuristic.
   def select_unassigned_variable_degree(self, assignment):
     unassigned = [
       variable
@@ -530,7 +546,7 @@ class CSPAgent(Word2VecAgent):
 
     return max(
       unassigned,
-      key=lambda variable: len(self.puzzle.get_neighbors(variable))
+      key=lambda variable: self.puzzle.get_degree(variable)
     )
 
 
@@ -547,9 +563,17 @@ class CSPAgent(Word2VecAgent):
         crossword.set_cell_letter(row, col, letter)
 
 
-  def evaluate_domain_coverage(self, solution_grid):
-    return self.puzzle.verify_domain_coverage(solution_grid)
+  def print_solution(self, solution):
+    grid = [row.copy() for row in self.puzzle.crossword.grid]
 
+    for variable, word in solution.items():
+      cells = self.puzzle.slots[variable]["cells"]
+      for (row, col), letter in zip(cells, word):
+        grid[row][col] = letter
+
+    print("\nAGENT's SOLUTION\n")
+    for row in grid:
+      print("".join(row))
 
 
 # extention of the Word2VecAgent with backtracking search and forward checking to find a solution to the crossword puzzle.
@@ -576,7 +600,7 @@ class BacktrackingWithForwardCheckingAgent(CSPAgent):
         
     solution = self.backtrack(assignment, domains)
     
-    if solution:
+    if solution is not None:
       self.solution = solution
       self.apply_solution_to_grid(solution)
 
@@ -617,6 +641,11 @@ class BacktrackingWithForwardCheckingAgent(CSPAgent):
 
       # domain wipe-out
       if len(new_domain) == 0:
+        # debugging output
+        print(
+          f"Domain wipout: "
+          f"{neighbor}"
+        )
         return False
 
     return True
@@ -630,10 +659,18 @@ class BacktrackingWithForwardCheckingAgent(CSPAgent):
 
     self.nodes_expanded += 1
 
-    variable = (self.select_unassigned_variable_mrv_degree(assignment, domains))
+    if not assignment:
+      # select the next unassigned variable using the degree heuristic
+      variable = (self.select_unassigned_variable_degree(assignment))
+    else:
+      # select the next unassigned variable using the MRV heuristic
+      variable = (self.select_unassigned_variable_mrv(assignment, domains))
 
     for word in self.order_domain_values(variable, domains):
       if self.is_consistent(variable, word, assignment):
+
+        # for debugging
+        print(f"Assigning {variable} -> {word}")
         assignment[variable] = word
 
         # save the current domains to restore later if needed
@@ -649,6 +686,8 @@ class BacktrackingWithForwardCheckingAgent(CSPAgent):
           if result:
             return result
 
+        print(f"Backtracking on {variable}")
+
         assignment.pop(variable, None) # unassign the variable if no solution was found
 
         domains.clear()
@@ -659,7 +698,6 @@ class BacktrackingWithForwardCheckingAgent(CSPAgent):
 
 
 '''
-
 # a word2vec agent with conflict-directed backjumping and no-good learning.
 class ConflictDirectedBackjumpingWithNoGoodLearningAgent(CSPAgent):
   def __str__(self):

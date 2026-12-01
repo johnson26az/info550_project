@@ -121,9 +121,10 @@ class TicTacToe:
 Represents the crossword puzzle.
 '''
 class Crossword:
-   def __init__(self, grid, clues):
+   def __init__(self, grid, clues, word_bank):
       self.grid = [list(row) for row in grid]
       self.clues = clues
+      self.word_bank = [word.upper() for word in word_bank]
 
       self.rows = len(grid)
       self.cols = len(grid[0])
@@ -136,6 +137,10 @@ class Crossword:
    def get_clue(self, variable):
       direction, clue_number = variable
       return self.clues[direction][clue_number]
+
+
+   def get_word_bank(self):
+      return self.word_bank
 
 
    def set_cell_letter(self, row, col, value):
@@ -183,6 +188,16 @@ class CrosswordPuzzle:
          for variable in self.variables
       }
 
+      # metadata for CSP, holds the degree of each variable in the constraint graph
+      self.degrees = {
+         variable: len(self.constraint_graph[variable]["neighbors"])
+         for variable in self.variables
+      }
+
+      # update slot degrees based on the constraint graph
+      for variable in self.variables:
+         self.slots[variable]["degree"] = (self.degrees[variable])
+
       # metadata for CSP, holds the neighbors for each variable in the constraint graph
       self.neighbors = {
          variable: set(self.constraint_graph[variable]["neighbors"])
@@ -202,6 +217,9 @@ class CrosswordPuzzle:
       }
       
       self.assignment = {} # will hold the current assignment of words to slots
+
+      self.initialize_domains() # pre-compute the clue vectors and initialize the domains for each slot in the puzzle
+
 
    # extract all the slots from the crossword grid
    def extract_slots(self):
@@ -243,8 +261,10 @@ class CrosswordPuzzle:
                "id": slot_id,
                "direction": "across",
                "clue_number": clue_number,
+               "clue": self.crossword.clues["across"][clue_number],
                "cells": cells,
-               "length": length
+               "length": length,
+               "degree": 0  # will be updated later based on the constraint graph
             }
 
       # down slots
@@ -281,9 +301,23 @@ class CrosswordPuzzle:
                "id": slot_id,
                "direction": "down",
                "clue_number": clue_number,
+               "clue": self.crossword.clues["down"][clue_number],
                "cells": cells,
-               "length": length
+               "length": length,
+               "degree": 0  # will be updated later based on the constraint graph
             }
+
+
+   # initialize the domains for each variable (slot ID) based on the word bank and length constraints
+   def initialize_domains(self):
+      for variable in self.variables:
+         length = self.slots[variable]["length"]
+         domain = [
+            word
+            for word in self.crossword.get_word_bank()
+            if len(word) == length
+         ]
+         self.domains[variable] = domain
 
 
    # get the slot information for a given variable (slot ID)
@@ -300,6 +334,10 @@ class CrosswordPuzzle:
       return self.intersections[variable1][variable2]
 
 
+   def get_clue(self, variable):
+      return self.slots[variable]["clue"]
+
+
    def get_domain(self, variable):
       return self.domains[variable]
 
@@ -310,6 +348,10 @@ class CrosswordPuzzle:
 
    def get_length(self, variable):
       return self.length_constraints[variable]
+
+
+   def get_degree(self, variable):
+      return self.degrees[variable]
 
 
    # number the slots in the crossword grid for clues.
@@ -336,41 +378,54 @@ class CrosswordPuzzle:
                clue_number += 1
 
 
-   # find intersections between slots and build the graph structure.
+   # build the constraint graph by finding intersections between slots that share cells in the crossword grid.
+   # stores the neighbor relationships and intersection indices for each slot in the constraint graph.
    def find_intersections(self):
-      # initializing the graph structure
-      self.constraint_graph = {}
-
-      for slot_id in self.slots:
-         self.constraint_graph[slot_id] = {
+      # build the constraint graph for the crossword puzzle
+      self.constraint_graph = {
+         variable: {
             "neighbors": [],
-            "intersections": {} # this will be the intersections with other slots
+            "intersections": {}
          }
+         for variable in self.slots
+      }
 
-      # compare every pair of slots to find intersections
-      slot_ids = list(self.slots.keys())
+      # cell -> [(variable, index)]
+      cell_map = {}
 
-      for i in range(len(slot_ids)):
-         for j in range(i + 1, len(slot_ids)):
-            s1 = slot_ids[i]
-            s2 = slot_ids[j]
+      for variable, slot in self.slots.items():
 
-            # check for intersections between the two slots
-            cells1 = self.slots[s1]["cells"]
-            cells2 = self.slots[s2]["cells"]
+         for index, cell in enumerate(slot["cells"]):
 
-            # check each cell pair
-            for index1, cell1 in enumerate(cells1):
-               if cell1 in cells2:
-                  index2 = cells2.index(cell1)
+            if cell not in cell_map:
+               cell_map[cell] = []
 
-                  # record the neighbor relationship
-                  self.constraint_graph[s1]["neighbors"].append(s2)
-                  self.constraint_graph[s2]["neighbors"].append(s1)
+            cell_map[cell].append(
+               (variable, index)
+            )
 
-                  # record the intersection index pair
-                  self.constraint_graph[s1]["intersections"][s2] = (index1, index2)
-                  self.constraint_graph[s2]["intersections"][s1] = (index2, index1)
+      for occupants in cell_map.values():
+         if len(occupants) < 2:
+            continue
+
+         for i in range(len(occupants)):
+            for j in range(i + 1, len(occupants)):
+
+               v1, idx1 = occupants[i]
+               v2, idx2 = occupants[j]
+
+               self.constraint_graph[v1]["neighbors"].append(v2)
+               self.constraint_graph[v2]["neighbors"].append(v1)
+
+               self.constraint_graph[v1]["intersections"][v2] = (
+                  idx1,
+                  idx2
+               )
+
+               self.constraint_graph[v2]["intersections"][v1] = (
+                  idx2,
+                  idx1
+               )
 
 
    def validate_slots(self):
@@ -442,93 +497,15 @@ class CrosswordPuzzle:
          print(f"  Intersections: {data['intersections']}\n")
 
 
-   '''
-   utility functions for debugging
-   '''
-   def extract_word_from_solution(self, variable, solution_grid):
-      slot = self.slots[variable]
-      letters = []
-
-      for row, col in slot["cells"]:
-         letters.append(solution_grid[row][col])
-
-      return "".join(letters).upper()
-
-
-   def get_domain_rank(self, variable, word):
-      domain = self.domains[variable]
-
-      for rank, (candidate, score) in enumerate(domain, start=1):
-         if candidate == word:
-            return rank
-
-      return None
-
-
-   def domain_contains_word(self, variable, word):
-      domain_words = {
-         candidate
-         for candidate, score
-         in self.get_domain(variable)
-      }
-
-      return word in domain_words
-
-
-   def verify_domain_coverage(self, solution_grid):
-      print("\nDOMAIN COVERAGE VERIFICATION\n")
-
-      found = 0
-      total = len(self.variables)
-      missing_words = []
-
-      for variable in self.variables:
-         answer = self.extract_word_from_solution(variable, solution_grid)
-
-         rank = self.get_domain_rank(variable, answer)
-
-         if rank is not None:
-            found += 1
-
-            print(
-               f"[FOUND] {variable}",
-               f"-> {answer}",
-               f" (rank: {rank})"
-            )
-         else:
-            missing_words.append((variable, answer))
-
-            print(
-               f"[MISSING] {variable}",
-               f"-> {answer}",
-               "not found in domain"
-            )
-
-      coverage = (
-         found / total * 100
-         if total > 0 else 0
-      )
-
-      print("\nSummary:")
-      print(f"Total variables: {total}")
-      print(f"Found in domain: {found}")
-      print(f"Coverage: {coverage:.2f}%")
-
-      if missing_words:
-         print("\nMissing words:")
-         for variable, answer in missing_words:
-            print(f"{variable} -> {answer}")
-
-      return coverage
-
+'''
 
 import networkx as nx
 import csv
 import re
 
-'''
-Defines the properties of a requirement
-'''
+
+# Defines the properties of a requirement
+
 class Requirement:
    def __init__(self, req_id, req_title, req_text, req_level=None):
       self.req_id = req_id
@@ -569,15 +546,7 @@ class Requirement:
       return self.req_level
 
 
-STOP_WORDS = {
-   "a", "an", "the", "shall",  "must", "should", "and", "or", "but", "is",
-   "will", "system", "be", "to", "of", "in", "on", "for", "with", "by", "as",
-   "are", "by"
-}
-
-'''
-Defines a set of requirements contained in a specification
-'''
+# Defines a set of requirements contained in a specification
 class Specification:
    def __init__(self):
       self.requirements = {}
@@ -901,3 +870,5 @@ class Specification:
       for requirement in self.requirements.values():
          requirement.parents.clear()
          requirement.children.clear()
+
+'''
