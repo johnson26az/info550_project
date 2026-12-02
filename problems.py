@@ -325,6 +325,10 @@ class CrosswordPuzzle:
       return self.slots.get(variable)
 
 
+   def get_cells(self, variable):
+      return self.slots[variable]["cells"]
+   
+
    # get the neighbors of a given variable (slot ID) in the constraint graph
    def get_neighbors(self, variable):
       return self.neighbors[variable]

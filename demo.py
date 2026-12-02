@@ -28,13 +28,13 @@ algorithm and one player uses another. If your problem is snake, you might show 
 
 from crosswords.puzzle01 import crossword as crossword01
 from crosswords.puzzle02 import crossword as crossword02
-from crosswords.puzzle03 import crossword as crossword03
-from crosswords.puzzle04 import crossword as crossword04
+from crosswords.puzzle03_x import crossword as crossword03
+from crosswords.puzzle04_x import crossword as crossword04
 
 from problems import Crossword, CrosswordPuzzle
 
 from algorithms import GreedyRandomAgent
-from algorithms import Word2VecAgent, BacktrackingWithForwardCheckingAgent
+from algorithms import Word2VecAgent, BacktrackingWithForwardCheckingAgent, CBJWithNoGoodLearningAgent
 #from algorithms import Node2VecRequirementsBacktrackingWithForwardCheckingAgent
 
 #from problems import Specification
@@ -174,7 +174,7 @@ if IS_RANDOM_AGENT:
     random_agent.print_solution(solution)
 else:
     if SOLVE_CROSSWORD:
-        CORRECT_SOLUTION = [list(row) for row in crossword02["solution_grid"]]
+        CORRECT_SOLUTION = [list(row) for row in crossword01["solution_grid"]]
         MAX_ATTEMPTS = 10
 
         # testing calls
@@ -182,15 +182,16 @@ else:
 
         # creating the crossword puzzle object
         cw = Crossword(
-            grid = crossword02["grid"], # loads the grid
-            clues = crossword02["clues"], # loads the clues
-            word_bank = crossword02["word_bank"] # loads the word bank
+            grid = crossword01["grid"], # loads the grid
+            clues = crossword01["clues"], # loads the clues
+            word_bank = crossword01["word_bank"] # loads the word bank
         )
         cw.print_grid()
         #cw.print_clues()
         puzzle = CrosswordPuzzle(cw) # creating the crossword puzzle object
 
         bactrackingwforwardagent = BacktrackingWithForwardCheckingAgent(puzzle)
+        print(f"Running {bactrackingwforwardagent.__str__()}...")
        
         solution = bactrackingwforwardagent.solve()
 
@@ -201,6 +202,22 @@ else:
             print("\nAgent did not find a solution.")
             print("Agent's last attempted solution:")
             bactrackingwforwardagent.print_solution(solution)
+
+        print("\n\n")
+
+        cbj_puzzle = CrosswordPuzzle(cw) # creating a new crossword puzzle object for the CBJ agent
+        cbjagent = CBJWithNoGoodLearningAgent(cbj_puzzle)
+        print(f"Running {cbjagent.__str__()}...")
+
+        solution = cbjagent.solve()
+
+        if solution:
+            print("\nAgent found a solution:")
+            cbjagent.print_solution(solution)
+        else:
+            print("\nAgent did not find a solution.")
+            print("Agent's last attempted solution:")
+            cbjagent.print_solution(solution)
 
         
         '''

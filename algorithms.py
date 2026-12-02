@@ -18,6 +18,8 @@ class RandomAgent:
 
 # extending the RandomAgent to solve the crossoword and requirements
 # decomposition problems using a greedy approach.
+# old architecture: this was not updated to use the Word2Vec embeddings for the crossword puzzle and
+# the Node2Vec embeddings for the requirements decomposition problem.
 class GreedyRandomAgent(RandomAgent):
   def __str__(self):
     return "Greedy Random Agent"
@@ -183,7 +185,7 @@ class GreedyRandomAgent(RandomAgent):
     cw = self.puzzle.crossword
   
     for slot_id, word in solution.items():
-      slot = self.puzzle.slots[slot_id]
+      slot = self.puzzle.variables[slot_id]
       cells = slot["cells"]
         
       for (row, col), letter in zip(cells, word):
@@ -557,7 +559,7 @@ class CSPAgent(Word2VecAgent):
     crossword = self.puzzle.crossword
   
     for variable, word in solution.items():
-      cells = self.puzzle.slots[variable]["cells"]
+      cells = self.puzzle.get_cells(variable)
         
       for (row, col), letter in zip(cells, word):
         crossword.set_cell_letter(row, col, letter)
@@ -567,7 +569,7 @@ class CSPAgent(Word2VecAgent):
     grid = [row.copy() for row in self.puzzle.crossword.grid]
 
     for variable, word in solution.items():
-      cells = self.puzzle.slots[variable]["cells"]
+      cells = self.puzzle.get_cells(variable)
       for (row, col), letter in zip(cells, word):
         grid[row][col] = letter
 
@@ -697,9 +699,8 @@ class BacktrackingWithForwardCheckingAgent(CSPAgent):
     return None
 
 
-'''
-# a word2vec agent with conflict-directed backjumping and no-good learning.
-class ConflictDirectedBackjumpingWithNoGoodLearningAgent(CSPAgent):
+# an agent with conflict-directed backjumping and no-good learning.
+class CBJWithNoGoodLearningAgent(CSPAgent):
   def __str__(self):
     return "Word2Vec Conflict-Directed Backjumping with No-Good Learning Agent"
 
@@ -707,69 +708,57 @@ class ConflictDirectedBackjumpingWithNoGoodLearningAgent(CSPAgent):
   def __init__(self, puzzle):
     super().__init__(puzzle)
     self.solution = None
-    self.score_cache = {}
-    self.no_goods = set()  # Store no-goods as frozensets for immutability
+    self.no_good = set()  # Store no-goods as frozensets for immutability
     self.conflict_sets = { # store conflicts for each slot
-      slot_id: set() for slot_id in self.puzzle.slots
+      variable: set()
+      for variable in self.puzzle.variables
     }
     # adding statistics for comparison and analysis
+    self.nodes_expanded = 0
+    self.backjumps = 0
     self.no_good_hits = 0
     self.no_goods_learned = 0
-    self.score_cache = {}
 
 
   def solve(self):
-    # reseting the no-goods and conflict sets for a fresh run
-    self.solution = None
-    self.no_goods.clear()
-    self.conflict_sets = {slot_id: set() for slot_id in self.puzzle.slots}
+    # reseting the statistics for each run
+    self.nodes_expanded = 0
+    self.backjumps = 0
     self.no_good_hits = 0
     self.no_goods_learned = 0
-
-    if not hasattr(self.puzzle, "G"):
-      self.puzzle.build_graph()
-
-    if self.model is None:
-      self._train_embedding()
-
-    assignment = {}
-    domains = {slot_id: list(self.puzzle.domain[slot_id]) for slot_id in self.puzzle.slots}
-    self.score_cache = {
-      (slot_id, word): self._score_word(slot_id, word)
-      for slot_id, candidates in domains.items()
-      for word in candidates
+    self.no_good.clear()
+    self.conflict_sets = {
+      variable: set()
+      for variable in self.puzzle.variables
     }
-    
+
+    # initializing the assignment and domains for the crossword puzzle
+    assignment = {}
+    domains = {
+      variable: list(self.puzzle.get_domain(variable))
+      for variable in self.puzzle.variables
+    }
+
     solution, _ = self.conflict_directed_backjumping(assignment, domains)
-    
+
     if solution is not None:
+      self.solution = solution
       self.apply_solution_to_grid(solution)
+
+    # for debugging and analysis, print the statistics of the search process
+    print(f"Nodes expanded: {self.nodes_expanded}")
+    print(f"Backjumps: {self.backjumps}")
+    print(f"No-good hits: {self.no_good_hits}")
+    print(f"No-goods learned: {self.no_goods_learned}")
     
     return solution
-
-
-  def get_move(self, problem):
-    # Compute the complete CSP solution once, then expose it one assignment
-    # at a time through the PuzzleGame interface.
-    if self.solution is None:
-      print("Computing CSP solution using conflict-directed backjumping with no-good learning...")
-      self.solution = self.solve()
-
-    if self.solution is None:
-      return None
-
-    for slot_id, word in self.solution.items():
-      if slot_id not in problem.assignment:
-        return slot_id, word
-
-    return None
 
 
   # Check if the current assignment violates any no-good
   def violates_no_good(self, assignment):
     current = frozenset(assignment.items())
 
-    for no_good in self.no_goods:
+    for no_good in self.no_good:
       if no_good.issubset(current):
         self.no_good_hits += 1
         return True
@@ -778,49 +767,39 @@ class ConflictDirectedBackjumpingWithNoGoodLearningAgent(CSPAgent):
 
 
   # checks if the assignment is consistent with the current slot and word, considering the no-goods learned so far.
-  def consistency_conflict(self, slot_id, word, assignment):
+  def consistency_conflict(self, variable, word, assignment):
     conflicts = set()
 
-    for neighbor_id, (index_self, index_neighbor) in self.puzzle.graph[slot_id]["intersections"].items():
-      # if the neighbor is already assigned, check for consistency
-      if neighbor_id not in assignment:
+    # all-different constraint: check if the word is already assigned to another slot
+    for assigned_variable, assigned_word in assignment.items():
+      if word == assigned_word:
+        conflicts.add(assigned_variable)
+
+    # intersection constraint: check if the word is consistent with the assigned neighboring slots
+    for neighbor in self.puzzle.get_neighbors(variable):
+      if neighbor not in assignment:
         continue
 
-      # if the neighbor is assigned, check for consistency
-      if word[index_self] != assignment[neighbor_id][index_neighbor]:
-        conflicts.add(neighbor_id)
+      # get the crossing indices for the current variable and its neighbor
+      i, j = self.puzzle.get_intersections(variable, neighbor)
+      neighbor_word = assignment[neighbor]
+
+      # check if the current word is consistent with the neighbor's assigned word
+      if word[i] != neighbor_word[j]:
+        conflicts.add(neighbor)
 
     return len(conflicts) == 0, conflicts
 
+  
+  # this will order the domain values for a given slot based on their ranking and the score cache.
+  def order_domain_values_cbj(self, variable, domains):
+    ranked = sorted(
+      domains[variable],
+      key=lambda item: item[1],
+      reverse=True
+    )
 
-  def order_domain_values_cbj(self, slot_id, domains):
-    candidates = domains[slot_id]
-
-    scored = [
-      (word, self.score_cache[(slot_id, word)])
-      for word in candidates
-    ]
-    scored.sort(key=lambda item: item[1], reverse=True)
-
-    return [word for word, _ in scored]
-
-
-  def select_unassigned_variable(self, assignment):
-    # Choose the slot with the fewest currently compatible candidates.
-    # This preserves CBJ while avoiding large dead-end subtrees.
-    unassigned = [
-      slot_id
-      for slot_id in self.puzzle.slots
-      if slot_id not in assignment
-    ]
-
-    def remaining_values(slot_id):
-      return sum(
-        self.consistency_conflict(slot_id, word, assignment)[0]
-        for word in self.puzzle.domain[slot_id]
-      )
-
-    return min(unassigned, key=remaining_values)
+    return [word for word, score in ranked]
 
 
   # implementing conflict-directed backjumping with no-good learning
@@ -830,41 +809,43 @@ class ConflictDirectedBackjumpingWithNoGoodLearningAgent(CSPAgent):
     if self.is_complete(assignment):
       return dict(assignment), None
 
-    # select the next unassigned variable
-    slot_id = self.select_unassigned_variable(assignment)
+    self.nodes_expanded += 1 # increment the nodes expanded counter
 
-    self.conflict_sets[slot_id] = set()
+    # select the next unassigned variable
+    variable = self.select_unassigned_variable_mrv_degree(assignment, domains)
+
+    self.conflict_sets[variable] = set()
 
     # for each value in the domain of the selected variable,
     # check if it is consistent with the current assignment and does not violate any no-good.
     # this is important. the no-good learning will help to prune the search space and avoid exploring paths that are known to be inconsistent.
-    for word in self.order_domain_values_cbj(slot_id, domains):
-      consistent, culprits = self.consistency_conflict(slot_id, word, assignment)
+    for word in self.order_domain_values_cbj(variable, domains):
+      consistent, culprits = self.consistency_conflict(variable, word, assignment)
 
       if not consistent:
-        self.conflict_sets[slot_id].update(culprits)
+        self.conflict_sets[variable].update(culprits)
 
         if any(c in assignment for c in culprits):
 
           learned_no_good = frozenset(
             [
               (var, assignment[var])
-              for var in self.conflict_sets[slot_id]
+              for var in self.conflict_sets[variable]
               if var in assignment
             ]
-            + [(slot_id, word)]
+            + [(variable, word)]
           )
-          if learned_no_good and learned_no_good not in self.no_goods: # store the learned no-good only if it is not empty
-            self.no_goods.add(learned_no_good)
+          if learned_no_good and learned_no_good not in self.no_good: # store the learned no-good only if it is not empty
+            self.no_good.add(learned_no_good)
             self.no_goods_learned += 1
 
         continue
 
-      assignment[slot_id] = word
+      assignment[variable] = word
 
       # check for no-good violation
       if self.violates_no_good(assignment):
-        assignment.pop(slot_id, None)
+        assignment.pop(variable, None)
         continue
 
       result, conflict_set = self.conflict_directed_backjumping(assignment, domains)
@@ -873,33 +854,33 @@ class ConflictDirectedBackjumpingWithNoGoodLearningAgent(CSPAgent):
         return result, None
 
       if conflict_set is not None:
+        # if the current variable is not in the conflict set, it means that the conflict is not related to the current variable, and we can backjump to the most recent variable in the conflict set.
+        if variable not in conflict_set:
+          self.backjumps += 1 # increment the backjumps counter
 
-        if slot_id not in conflict_set:
-          assignment.pop(slot_id, None)
+          assignment.pop(variable, None)
 
           return None, conflict_set
 
-        conflict_set.discard(slot_id)
+        conflict_set.discard(variable)
+        self.conflict_sets[variable].update(conflict_set)
 
-        self.conflict_sets[slot_id].update(conflict_set)
-
-      assignment.pop(slot_id, None)
+      assignment.pop(variable, None)
 
     # if we reach here, it means that we have explored all the values in the domain of the current slot and none of them led to a solution.
     # we will learn a new no-good based on the conflict set of the current slot and backjump to the most recent variable in the conflict set.
     learned_no_good = frozenset([
       (var, assignment[var])
-      for var in self.conflict_sets[slot_id]
+      for var in self.conflict_sets[variable]
       if var in assignment
     ])
 
     if learned_no_good: # store the learned no-good only if it is not empty
-      if learned_no_good not in self.no_goods:
-        self.no_goods.add(learned_no_good)
+      if learned_no_good not in self.no_good:
+        self.no_good.add(learned_no_good)
         self.no_goods_learned += 1
 
-    return None, set(self.conflict_sets[slot_id])
-'''
+    return None, set(self.conflict_sets[variable])
 
 
 
