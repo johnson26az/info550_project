@@ -31,19 +31,18 @@ from crosswords.puzzle02 import crossword as crossword02
 from crosswords.puzzle03_x import crossword as crossword03
 from crosswords.puzzle04_x import crossword as crossword04
 
-from problems import Crossword, CrosswordPuzzle
+from problems import Crossword, CrosswordPuzzle, Specification
 
 from algorithms import GreedyRandomAgent
 from algorithms import Word2VecAgent, BacktrackingWithForwardCheckingAgent, CBJWithNoGoodLearningAgent
-#from algorithms import Node2VecRequirementsBacktrackingWithForwardCheckingAgent
-
-#from problems import Specification
+from algorithms import RequirementsBacktrackingWithForwardCheckingAgent, RequirementsCBJWithNoGoodLearningAgent
 
 from pathlib import Path
 
 # constansts for which agent and problem to run
 IS_RANDOM_AGENT = False # set to True to run the random agent else False to run the Word2Vec agent
-SOLVE_CROSSWORD = True # set to True to run the crossword puzzle else False to run the requirements problem
+SOLVE_CROSSWORD = False # set to True to run the crossword puzzle else False to run the requirements problem
+SOLVE_REQUIREMENTS = True # set to True to run the requirements problem else False to run the crossword puzzle
 
 # constants for requirements problem
 INPUT_FILE_NAME = 'requirements_only.csv'
@@ -96,7 +95,9 @@ def test_word2vec_agent():
 print("\nStarting the demo...\n"\
       "Current set up is: \n"\
       f"IS_RANDOM_AGENT: {IS_RANDOM_AGENT}\n"\
-      f"SOLVE_CROSSWORD: {SOLVE_CROSSWORD}\n")
+      f"SOLVE_CROSSWORD: {SOLVE_CROSSWORD}\n"
+      f"SOLVE_REQUIREMENTS: {SOLVE_REQUIREMENTS}\n"\
+      )
 
 if IS_RANDOM_AGENT:
     CORRECT_SOLUTION = [list(row) for row in crossword03["solution_grid"]]
@@ -251,13 +252,7 @@ else:
 
     '''
 
-    else: # requirements problem
-        '''
-        # for requirements problem
-        # getting the input file path
-        #input_file_name = 'requirements_only.csv'
-        #input_file = Path(__file__).parent / "data" / input_file_name
-
+    if SOLVE_REQUIREMENTS: # requirements problem
         # try to see if the input file exists
         if not INPUT_FILE.exists():
             raise FileNotFoundError(f"Input file not found: {INPUT_FILE}")
@@ -312,4 +307,3 @@ else:
 
         print(f"{agent_req_0.__str__()} solution:")
         agent_req_0.print_solution(solution)
-        '''

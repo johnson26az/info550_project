@@ -12,13 +12,13 @@ class RandomAgent:
 
 
 #######################################################################
-# Addition to the template for INFO 450/550.
+# Addition to the template for ISTA 450/INFO 550.
 # algorithms.py
 #######################################################################
 
 # extending the RandomAgent to solve the crossoword and requirements
 # decomposition problems using a greedy approach.
-# old architecture: this was not updated to use the Word2Vec embeddings for the crossword puzzle and
+# NOTE: this class represents the old architecture: this was not updated to use the Word2Vec embeddings for the crossword puzzle and
 # the Node2Vec embeddings for the requirements decomposition problem.
 class GreedyRandomAgent(RandomAgent):
   def __str__(self):
@@ -394,7 +394,7 @@ class Word2VecAgent:
 
     for variable in self.puzzle.variables:
       clue = self.puzzle.get_clue(variable)
-      self.clue_vectors[variable] = self.clue_to_vector(clue)
+      self.clue_vectors[variable] = self.text_to_vector(clue)
 
 
   # this function will rank the domains for each slot in the crossword puzzle based on the clue vectors and the word embeddings from the Word2Vec model.
@@ -438,9 +438,9 @@ class Word2VecAgent:
       
 
   # this function to convert a clue into a vector representation using the Word2Vec model
-  # returns the average vector of the words in the clue, or a zero vector if none of the words are in the model's vocabulary.
-  def clue_to_vector(self, clue):
-    words = re.findall(r'\b\w+\b', clue.lower())  # tokenize the clue into words, ignoring punctuation and case
+  # returns the average vector of the words in the text, or a zero vector if none of the words are in the model's vocabulary.
+  def text_to_vector(self, text):
+    words = re.findall(r'\b\w+\b', text.lower())  # tokenize the text into words, ignoring punctuation and case
 
     vectors = [
       self.model[word]
@@ -883,326 +883,407 @@ class CBJWithNoGoodLearningAgent(CSPAgent):
     return None, set(self.conflict_sets[variable])
 
 
-
-
 '''
-# node2vec agent for requirements problem
-class Node2VecRequirementCSPAgent:
+requirements decomposition agents
+will leverage the same architecture as the Word2VecAgent, but will be adapted to handle the requirements decomposition problem.
+'''
+class RequirementsWord2VecAgent(Word2VecAgent):
   def __str__(self):
-    return "Node2Vec Requirement CSP Agent"
+    return "Requirements Word2Vec Agent"
 
 
-  def __init__(self, specification):
-    self.spec = specification
-    self.model = None
-    self.csp = specification.build_csp()
+  def __init__(self, spec):
+    self.spec = spec
+
+    print("Loading pre-trained Word2Vec model from Google News dataset...")
+    self.model = self.load_model()
+
+    self.spec.build_csp() # build the CSP for the requirements decomposition problem
+    self.compute_requirement_vectors()
+    self.rank_domains()
+
+    del self.model # free up memory by deleting the model after pre-computation
+    gc.collect() # force garbage collection to free up memory
 
 
+  # this will compute the vector representation for each requirement in the specification using the Word2Vec model.
+  def compute_requirement_vectors(self):
+    print("Computing requirement vectors...")
 
-  def is_complete(self, assignment):
-    return len(assignment) == len(self.csp["variables"])
-
-
-  # this will score the similarity between a child requirement and a parent requirement based on their embeddings
-  def score_parent(self, req_id, parent_id):
-    try:
-      return self.model.wv.similarity(str(req_id), str(parent_id))
-    except KeyError:
-      return 0.0
-
-
-  # orders the domain values (parent requirements) for a given child requirement based on their similarity scores
-  def order_domain_values(self, req_id, domains):
-    ranked = []
-
-    for parent_id in domains[req_id]:
-      if parent_id is None:
-        ranked.append((None, -1))
-        continue
-
-      score = self.score_parent(req_id, parent_id)
-      ranked.append((parent_id, score))
-
-    ranked.sort(key=lambda x: x[1], reverse=True)
-      
-    return [parent_id for parent_id, _ in ranked]
-
-
-  # checks if adding the parent_id to the assignment for req_id would create a cycle in the assignment graph
-  def creates_cycle(self, req_id, parent_id, assignment):
-    pending = [parent_id]
-    visited = set()
-
-    while pending:
-      current = pending.pop()
-
-      if current is None or current in visited:
-        continue
-
-      if current == req_id:
-        return True
-
-      visited.add(current)
-      assigned_parents = assignment.get(current, set())
-      if isinstance(assigned_parents, str):
-        assigned_parents = {assigned_parents}
-
-      pending.extend(assigned_parents)
-
-    return False
-
-
-  # checks if the assignment is consistent with the current req_id and parent_id, considering the no-goods learned so far.
-  def is_consistent(self, req_id, parent_id, assignment):
-    if parent_id is None:
-      return True
-
-    if req_id == parent_id:
-      return False
-
-    if self.creates_cycle(req_id, parent_id, assignment):
-      return False
-
-    child = self.spec.get_requirement(req_id)
-    parent = self.spec.get_requirement(parent_id)
-
-    if child.req_level == "Subsystem":
-      if parent.req_level != "System":
-        return False
-    elif child.req_level == "Component":
-      if parent.req_level not in ["Subsystem", "Non-Functional"]:
-        return False
-    elif child.req_level == "Non-Functional":
-      if parent.req_level not in ["System", "Subsystem", "Component"]:
-        return False
-
-    return True
-
-
-  # applies the assignment of parent-child relationships to the specification requirements
-  def apply_decomposition(self, assignment):
-    # clear any existing parent-child relationships in the requirements before applying the new assignment
     for req in self.spec.requirements.values():
-        req.parents.clear()
-        req.children.clear()
-
-    # allows the new decomposition
-    for req_id, parent_ids in assignment.items():
-        if parent_ids is None:
-            continue
-
-        if isinstance(parent_ids, str):
-          parent_ids = {parent_ids}
-
-        child = self.spec.get_requirement(req_id)
-        if child is None:
-          continue
-
-        for parent_id in parent_ids:
-          parent = self.spec.get_requirement(parent_id)
-          if parent is not None:
-            child.add_parent(parent)
+      req.embedding = self.text_to_vector(req.get_requirement_text())
 
 
-  def print_solution(self, assignment):
-    print("\nRequirement Decomposition Solution:\n")
+  # this function will convert a requirement's text into a vector representation using the Word2Vec model
+  def text_to_vector(self, text):
+    words = re.findall(r'\b\w+\b', text.lower())  # tokenize the text into words, ignoring punctuation and case
 
-    for req_id, parent_ids in assignment.items():
-      req = self.spec.get_requirement(req_id)
+    vectors = [
+      self.model[word]
+      for word in words
+      if word in self.model
+    ]
 
-      if not parent_ids:
-        print(
-          f"{req.req_id} -> ROOT"
-        )
-      else:
-        if isinstance(parent_ids, str):
-          parent_ids = {parent_ids}
+    if not vectors:
+      return np.zeros(self.model.vector_size)
 
-        parents = [
-          self.spec.get_requirement(parent_id)
-          for parent_id in sorted(parent_ids)
-        ]
-        parent_text = ", ".join(
-          parent.req_id
-          for parent in parents
-          if parent is not None
-        )
-        print(f"{req.req_id} -> {parent_text}")
+    return np.mean(vectors, axis=0)
+  
+
+  # this will rank the domain values for each requirement based on their similarity to the requirement vector using cosine similarity.
+  def rank_domains(self):
+    for variable in self.spec.variables:
+      ranked_domain = (self.rank_domain(variable))
+
+      self.spec.set_domain(variable, ranked_domain)
 
 
-# agent for requirements decomposition problem. this will be used to solve the requirements decomposition problem using the node2vec embeddings
-# this agent will use only the bactracking with forward checking functions
-class Node2VecRequirementsBacktrackingWithForwardCheckingAgent(Node2VecRequirementCSPAgent):
-  def __str__(self):
-    return "Node2Vec Requirements Decomposition Agent using Backtracking with Forward Checking"
-
-  def __init__(self, specification):
-    super().__init__(specification)
-    self.solution = None
-
-
-  # setting the child parent size limit
-  def constraint_parent_count(self, parent_ids):
-    return len(parent_ids) <= 13
-
-  # this will select the next unassigned requirement to assign parents to.
-  def select_unassigned_variable(self, assignment, domains):
-    unassigned = []
-
-    for req_id in self.csp["variables"]:
-      if req_id not in assignment:
-        unassigned.append(req_id)
-
-    return unassigned[0] if unassigned else None
-
-
-  # forward checking for the requirements decomposition problem
-  # since the consistency checker already identifies the cycles, we can 
-  # prune any domain value that would create one
-  def requirements_forward_checking(self, assignment, domains):
-    for variable in self.csp["variables"]:
-      if variable in assignment:
-        continue
-
-      filtered = []
-
-      for candidate_parent in domains[variable]:
-        if self.is_consistent(variable, candidate_parent, assignment):
-          filtered.append(candidate_parent)
-
-      domains[variable] = filtered
-
-      if len(filtered) == 0:
-        return False
-
-    return True
-
-
-  # this will order the parent sets for a given requirement based on their similarity scores
-  # the requirement solution has a child with upto 13 parents
-  # the agent is strugling to find the correct parent sets for each requirement because it has to consider many possible combinations of parents
-  # its making large search spaces for the agent to explore
-  def order_parent_sets(self, req_id, domains):
+  def rank_domain(self, variable):
+    child_req = (self.spec.get_requirement(variable))
+    child_vector = (child_req.embedding)
     ranked = []
 
-    for parent_id in domains[req_id]:
-      if parent_id is None:
-        continue
+    for parent_id in self.spec.get_domain(variable):
+      parent = (self.spec.get_requirement(parent_id))
 
-      score = self.score_parent(req_id, parent_id)
+      if parent.embedding is None:
+        score = -1.0
+      else:
+        score = self.cosine_similarity(child_vector, parent.embedding)
+      
       ranked.append((parent_id, score))
 
     ranked.sort(key=lambda item: item[1], reverse=True)
 
-    # ranks the parents based on their scores and returns a list of sets of parent_ids,
-    # starting with the highest-scoring parent, then the top two, then the top three, etc.
-    if not ranked:
-      return []
+    return ranked
 
-    ranked_parents = []
-    for parent_id, score in ranked:
-      if parent_id is not None:
-        ranked_parents.append(parent_id)
 
-    ordered_parent_sets = []
-    current_set = set()
+# reusing the same architecture as the CSPAgent for the requirements decomposition problem.
+class RequirementsCSPAgent(RequirementsWord2VecAgent):
+  def is_complete(self, assignment):
+    return len(assignment) == len(self.spec.variables)
 
-    for parent_id in ranked_parents:
-      current_set.add(parent_id)
-      ordered_parent_sets.append(set(current_set))
 
-    # try to return the largest parent set first
-    #ordered_parent_sets.reverse()
+  # this will check if the candidate parent requirement is consistent with the already assigned parents for the child requirement.
+  def creates_cycle(self, child_id, parent_id, assignment):
+    current = parent_id
 
-    # sort the parents based on the size of the parent set and the total similarity score
-    ordered_parent_sets.sort(
-      key=lambda parent_set: (
-        len(parent_set),
-        sum(self.score_parent(req_id, parent_id) for parent_id in parent_set)
-      ),
+    while current in assignment:
+      if current == child_id:
+        return True
+
+      current = assignment[current]
+
+    return False
+
+
+  # this will check if the candidate parent requirement is consistent
+  # with the already assigned parents for the child requirement.
+  def is_consistent(self, child_id, parent_id, assignment):
+    if not self.spec.constraint_no_self(child_id, parent_id):
+      return False
+
+    if not self.spec.constraint_level(child_id, parent_id):
+      return False
+
+    if self.creates_cycle(child_id, parent_id, assignment):
+      return False
+
+    return True
+
+
+  def order_domain_values(self, variable, domains):
+    ranked = sorted(
+      domains[variable],
+      key=lambda item: item[1],
       reverse=True
     )
 
-    return ordered_parent_sets
+    return [parent for parent, score in ranked]
 
-  
-  def requirement_backtracking_with_forward_checking(self, assignment, domains):
-    if self.is_complete(assignment):
-      return assignment
 
-    req_id = self.select_unassigned_variable(assignment, domains)
+  '''
+  utility functions
+  '''
+  def print_solution(self, solution):
+    print("\nRequirement Decomposition Solution:\n")
 
-    for parent_ids in self.order_parent_sets(req_id, domains):
+    for child_id in sorted(solution):
+      parent_id = solution[child_id]
+      print(
+        f"{child_id} -> {parent_id}"
+      )
 
-      # applying the constraint on the number of parents
-      if not self.constraint_parent_count(parent_ids):
+
+# reusing the same architecture as the BacktrackingWithForwardCheckingAgent for the requirements decomposition problem.
+class RequirementsBacktrackingWithForwardCheckingAgent(RequirementsCSPAgent):
+  def __str__(self):
+    return "Requirements Backtracking with Forward Checking Agent"
+
+
+  def __init__(self, spec):
+    super().__init__(spec)
+    self.solution = None
+
+    # for statistics
+    self.nodes_expanded = 0
+    self.backtracks = 0
+
+
+  # this will perform forward checking for the requirements decomposition problem.
+  def forward_check(self, child_id, parent_id, assignment, domains):
+    for variable in self.spec.variables:
+      if variable in assignment:
         continue
 
-      if all(
-        self.is_consistent(req_id, parent_id, assignment)
-        for parent_id in parent_ids
-      ):
+      filtered_domain = []
 
-        # for debugging. prints the current requirement and the parent set being tested
-        #print(f"Testing {req_id} with parent set {sorted(parent_ids)}")
-        
-        assignment[req_id] = set(parent_ids)
+      for candidate_parent_id, score in domains[variable]:
+        if self.is_consistent(variable, candidate_parent_id, assignment):
+          filtered_domain.append((candidate_parent_id, score))
 
-        saved_domains = {
-          var: list(values)
-          for var, values in domains.items()
-        }
+      if len(filtered_domain) == 0:
+        return False
 
-        if self.requirements_forward_checking(assignment, domains):
-          result = self.requirement_backtracking_with_forward_checking(assignment, domains)
+      domains[variable] = filtered_domain
 
-          if result is not None:
-            return result
+    return True
 
-        del assignment[req_id]
-        domains.clear()
-        domains.update(saved_domains)
-    
+
+  def backtrack(self, assignment, domains):
+    # goal test: if the assignment is complete, return it
+    if self.is_complete(assignment):
+      return dict(assignment)
+
+    self.nodes_expanded += 1
+
+    # mrv heuristic: select the next unassigned variable (child requirement) with the fewest legal values in its domain
+    child_id = min(
+      [
+        variable
+        for variable in self.spec.variables
+        if variable not in assignment
+      ],
+      key=lambda r: len(domains[r])
+    )
+
+    # try parent requirements for the selected child requirement in order of their ranking
+    for parent_id in self.order_domain_values(child_id, domains):
+      if not self.is_consistent(child_id, parent_id, assignment):
+        continue
+
+      assignment[child_id] = parent_id
+
+      # save the current domains to restore later if needed
+      saved_domains = {
+        v: list(values)
+        for v, values
+        in domains.items()
+      }
+
+      # forward checking: prune the domains of unassigned child requirements based on the current assignment
+      if self.forward_check(child_id, parent_id, assignment, domains):
+        result = self.backtrack(assignment, domains)
+
+        if result is not None:
+          return result
+
+
+      # restore the domains if no solution was found with the current assignment
+      assignment.pop(child_id, None)
+      domains.clear()
+      domains.update(saved_domains)
+
+    self.backtracks += 1
     return None
 
 
-  # solves the requirements decomposition problem using backtracking with forward checking. this will return a valid assignment of parent-child relationships for the requirements.
-  def solve(self):
-    if self.model is None:
-      self._train_embedding()
+  # this will predict the top k parent requirements for a given child requirement based on the ranking of the domain values.
+  def predict_top_k_parents(self, child_id, k=5):
+    ranked_domain = self.rank_domain(child_id)
 
+    return [parent_id for parent_id, score in ranked_domain[:k]]
+
+
+  # this will predict the top k parent requirements for all child requirements in the specification.
+  def predict_decomposition(self, k=5):
+    predictions = {}
+
+    for variable in self.spec.variables:
+      predictions[variable] = self.predict_top_k_parents(variable, k)
+
+    return predictions
+
+
+  # this will evaluate the overlap between the predicted parent requirements and the expected parent requirements for each child requirement in the specification.
+  def evaluate_overlap(self, predicted, expected):
+    total_tp = 0
+    total_fp = 0
+    total_fn = 0
+
+    for req_id in expected:
+      actual = expected[req_id]
+
+      pred = predicted.get(req_id, set())
+
+      tp = len(pred & actual)
+      fp = len(pred - actual)
+      fn = len(actual - pred)
+
+      total_tp += tp
+      total_fp += fp
+      total_fn += fn
+
+    precision = total_tp / (total_tp + total_fp) if (total_tp + total_fp) > 0 else 0.0
+    recall = total_tp / (total_tp + total_fn) if (total_tp + total_fn) > 0 else 0.0
+    f1_score = (2 * precision * recall) / (precision + recall) if (precision + recall) > 0 else 0.0
+
+    return precision, recall, f1_score
+
+
+  def solve(self):
     assignment = {}
 
     domains = {
-      var: list(values)
-      for var, values in self.csp["domains"].items()
+      variable: list(self.spec.get_domain(variable))
+      for variable in self.spec.variables
     }
 
-    solution = self.requirement_backtracking_with_forward_checking(assignment, domains)
+    solution = self.backtrack(assignment, domains)
     self.solution = solution
 
-    if solution:
-      self.apply_decomposition(solution)
+    print(f"Nodes expanded: {self.nodes_expanded}")
+    print(f"Backtracks: {self.backtracks}")
 
     return solution
 
 
-# agent for requirements using only conflict-directed backjumping with no-good learning
-class Node2VecRequirementsConflictDirectedBackjumpingWithNoGoodLearningAgent(Node2VecRequirementCSPAgent):
+# reusing the same architecture as the CBJWithNoGoodLearningAgent for the requirements decomposition problem.
+class RequirementsCBJWithNoGoodLearningAgent(RequirementsCSPAgent):
   def __str__(self):
-    return "Node2Vec Requirements Decomposition Agent using Conflict-Directed Backjumping with No-Good Learning"
+    return "Requirements Conflict-Directed Backjumping with No-Good Learning Agent"
 
-  def __init__(self, specification):
-    super().__init__(specification)
+
+  def __init__(self, spec):
+    super().__init__(spec)
     self.solution = None
-    self.no_goods = set()
-    self.conflict_sets = {
-      req_id: set() for req_id in self.spec.requirements
+    self.no_good = set()  # Store no-goods as frozensets for immutability
+    self.conflict_sets = { # store conflicts for each requirement
+      variable: set()
+      for variable in self.spec.variables
     }
+    # adding statistics for comparison and analysis
+    self.nodes_expanded = 0
+    self.backjumps = 0
     self.no_good_hits = 0
     self.no_goods_learned = 0
 
-  # need to work on this
+  def solve(self):
+    # reseting the statistics for each run
+    self.nodes_expanded = 0
+    self.backjumps = 0
+    self.no_good_hits = 0
+    self.no_goods_learned = 0
+    self.no_good.clear()
+    self.conflict_sets = {
+      variable: set()
+      for variable in self.spec.variables
+    }
+
+    # initializing the assignment and domains for the requirements decomposition problem
+    assignment = {}
+    domains = {
+      variable: list(self.spec.get_domain(variable))
+      for variable in self.spec.variables
+    }
+
+    solution, _ = self.conflict_directed_backjumping(assignment, domains)
+
+    if solution is not None:
+      self.solution = solution
+
+    # for debugging and analysis, print the statistics of the search process
+    print(f"Nodes expanded: {self.nodes_expanded}")
+    print(f"Backjumps: {self.backjumps}")
+    print(f"No-good hits: {self.no_good_hits}")
+    print(f"No-goods learned: {self.no_goods_learned}")
+    print(f"Solution: {solution}")
+
+    return solution
 
 
-'''
+  def conflict_directed_backjumping(self, assignment, domains):
+    # if the assignment is complete, return it
+    if self.is_complete(assignment):
+      return dict(assignment), None
+
+    self.nodes_expanded += 1 # increment the nodes expanded counter
+
+    # select the next unassigned variable
+    variable = self.select_unassigned_variable_mrv_degree(assignment, domains)
+
+    self.conflict_sets[variable] = set()
+
+    # for each value in the domain of the selected variable,
+    # check if it is consistent with the current assignment and does not violate any no-good.
+    for parent_id in self.order_domain_values(variable, domains):
+      consistent, culprits = self.consistency_conflict(variable, parent_id, assignment)
+
+      if not consistent:
+        self.conflict_sets[variable].update(culprits)
+
+        if any(c in assignment for c in culprits):
+
+          learned_no_good = frozenset(
+            [
+              (var, assignment[var])
+              for var in self.conflict_sets[variable]
+              if var in assignment
+            ]
+            + [(variable, parent_id)]
+          )
+          if learned_no_good and learned_no_good not in self.no_good: # store the learned no-good only if it is not empty
+            self.no_good.add(learned_no_good)
+            self.no_goods_learned += 1
+
+        continue
+
+      assignment[variable] = parent_id
+
+      # check for no-good violation
+      if self.violates_no_good(assignment):
+        assignment.pop(variable, None)
+        continue
+
+      result, conflict_set = self.conflict_directed_backjumping(assignment, domains)
+
+      if result is not None:
+        return result, None
+
+      if conflict_set is not None:
+        # if the current variable is not in the conflict set, it means that the conflict is not related to the current variable, and we can backjump to the most recent variable in the conflict set.
+        if variable not in conflict_set:
+          self.backjumps += 1 # increment the backjumps counter
+
+          assignment.pop(variable, None)
+
+          return None, conflict_set
+
+        conflict_set.discard(variable)
+        self.conflict_sets[variable].update(conflict_set)
+
+      assignment.pop(variable, None)
+
+    # if we reach here, it means that we have explored all the values in the domain of the current slot and none of them led to a solution.
+    # we will learn a new no-good based on the conflict set of the current slot and backjump to the most recent variable in the conflict set.
+    learned_no_good = frozenset([
+      (var, assignment[var])
+      for var in self.conflict_sets[variable]
+      if var in assignment
+    ])
+    if learned_no_good and learned_no_good not in self.no_good:
+      self.no_good.add(learned_no_good)
+      self.no_goods_learned += 1
+
+    return None, None
+    

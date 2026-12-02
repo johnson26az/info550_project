@@ -536,6 +536,45 @@ class Requirement:
          self.children.add(child)
 
 
+   def get_parent_candidates(self, specification):
+      if self.req_level == "System":
+         return [None]  # System-level requirements have no parents
+      elif self.req_level == "Subsystem":
+         return [
+            other
+            for other in specification.requirements.values()
+            if other.req_level == "System"
+         ]
+      elif self.req_level == "Component":
+         return [
+            other
+            for other in specification.requirements.values()
+            if other.req_level == "Subsystem"
+         ]
+      elif self.req_level == "Non-Functional":
+         return [
+            other
+            for other in specification.requirements.values()
+            if other.req_level in ["System", "Subsystem", "Component"]
+         ]
+
+      return []  # default case, no candidates
+
+
+   def get_requirement(self):
+      return {
+         "req_id": self.req_id,
+         "req_title": self.req_title,
+         "req_text": self.req_text,
+         "req_level": self.req_level,
+         "embedding": self.embedding
+      }
+
+
+   def get_requirement_text(self):
+      return (self.req_title + " " + self.req_text)
+
+
    def infer_level(self):
       req_id = self.req_id.upper()
 
@@ -571,6 +610,10 @@ class Specification:
 
    def get_requirement(self, req_id):
       return self.requirements.get(req_id)
+
+
+   def set_domain(self, variable, domain):
+      self.domains[variable] = domain
 
 
    def get_domain(self, variable):
