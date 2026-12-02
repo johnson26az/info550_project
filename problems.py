@@ -501,21 +501,24 @@ class CrosswordPuzzle:
          print(f"  Intersections: {data['intersections']}\n")
 
 
-'''
 
 import networkx as nx
 import csv
 import re
 
+STOP_WORDS = {
+      "the", "and", "is", "in", "to", "of", "a", "for", "on", "with", "as", "by",
+      "an", "at", "from", "that", "this", "it"
+   }
 
 # Defines the properties of a requirement
-
 class Requirement:
    def __init__(self, req_id, req_title, req_text, req_level=None):
       self.req_id = req_id
       self.req_title = req_title
       self.req_text = req_text
       self.req_level = req_level  # this will be set when building the decomposition tree
+      self.embedding = None  # this will be set when building the embeddings for the requirements
 
       # structure for the relationships
       self.parents = set()
@@ -568,6 +571,10 @@ class Specification:
 
    def get_requirement(self, req_id):
       return self.requirements.get(req_id)
+
+
+   def get_domain(self, variable):
+      return self.domains[variable]
 
 
    # loads the requirements from a CSV file.
@@ -697,6 +704,20 @@ class Specification:
       ]
 
 
+   # Returns the text of a requirement.
+   def get_requirement_text(self, req_id):
+      req = self.requirements.get(req_id)
+
+      if req is None:
+         return None
+
+      return (req.req_title + " " + req.req_text)
+
+
+   def get_parent_requirement(self, parent_id):
+      return self.requirements.get(parent_id)
+
+
    # Returns a list of candidate parent requirements for a given requirement.
    def get_parent_candidates(self, req_id):
       req = self.requirements.get(req_id)
@@ -715,7 +736,7 @@ class Specification:
          return [
             other.req_id
             for other in self.requirements.values()
-            if other.req_level in ["Subsystem", "Non-Functional"]
+            if other.req_level in ["Subsystem"]
          ]
       elif req.req_level == "Non-Functional":
          return [
@@ -723,7 +744,6 @@ class Specification:
             for other in self.requirements.values()
             if other.req_level in ["System", "Subsystem", "Component"]
          ]
-
 
    # tokenizes the text of a requirement into a set of unique words.
    def tokenize_text(self, text):
@@ -778,6 +798,9 @@ class Specification:
       ]
 
 
+   '''
+   utility functions for debugging and checking the solution against the correct solution.
+   '''
    # debug function to print the graph structure
    def print_graph(self):
       print("\nREQUIREMENTS GRAPH STRUCTURE\n")
@@ -874,5 +897,3 @@ class Specification:
       for requirement in self.requirements.values():
          requirement.parents.clear()
          requirement.children.clear()
-
-'''
