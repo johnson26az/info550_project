@@ -267,3 +267,29 @@ else:
 
         print(f"{agent_req_backtracking.__str__()} solution:")
         agent_req_backtracking.print_solution(solution)
+
+
+        # for the CBJ agent
+        agent_req_cbj = RequirementsCBJWithNoGoodLearningAgent(spec)
+        print(f"Running {agent_req_cbj.__str__()}...")
+
+        # adding timer for solving the requirement decomposition problem
+        start_time = time.perf_counter()
+        solution = agent_req_cbj.solve()
+
+        predict_top_1_cbj = (agent_req_cbj.predict_decomposition(k=1))
+        predict_top_3_cbj = (agent_req_cbj.predict_decomposition(k=3))
+        predict_top_5_cbj = (agent_req_cbj.predict_decomposition(k=5))
+
+        top_1_accuracy_cbj = spec.top_k_accuracy(predict_top_1_cbj, requirements_solution)
+        top_3_accuracy_cbj = spec.top_k_accuracy(predict_top_3_cbj, requirements_solution)  
+        top_5_accuracy_cbj = spec.top_k_accuracy(predict_top_5_cbj, requirements_solution)  
+
+        precission5_cbj, recall5_cbj, f1_score5_cbj = spec.precision_recall_f1(predict_top_5_cbj, requirements_solution)
+        print(f"Precision: {precission5_cbj:.2f}, Recall: {recall5_cbj:.2f}, F1: {f1_score5_cbj:.2f}")
+
+        elapsed_seconds = time.perf_counter() - start_time
+        print_elapsed_time(elapsed_seconds)
+
+        print(f"{agent_req_cbj.__str__()} solution:")
+        agent_req_cbj.print_solution(solution)

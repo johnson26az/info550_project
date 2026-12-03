@@ -1002,6 +1002,35 @@ class RequirementsCSPAgent(RequirementsWord2VecAgent):
     return [parent for parent, score in ranked]
 
 
+  # this will select the next unassigned variable (child requirement) based on the minimum remaining values (MRV) heuristic.
+  def initialize_search_statistics(self):
+    self.nodes_expanded = 0
+
+    if hasattr(self, "backtracks"):
+      self.backtracks = 0
+
+    if hasattr(self, "backjumps"):
+      self.backjumps = 0
+
+    if hasattr(self, "no_good_hits"):
+      self.no_good_hits = 0
+
+    if hasattr(self, "no_goods_learned"):
+      self.no_goods_learned = 0
+
+
+  # this will select the next unassigned variable (child requirement) based on the minimum remaining values (MRV) heuristic.
+  def select_unassigned_variable_mrv_degree(self, assignment, domains):
+    return min(
+      [
+        variable
+        for variable in self.spec.variables
+        if variable not in assignment
+      ],
+      key=lambda r: len(domains[r])
+    )
+
+
   '''
   utility functions
   '''
@@ -1014,90 +1043,7 @@ class RequirementsCSPAgent(RequirementsWord2VecAgent):
         f"{child_id} -> {parent_id}"
       )
 
-
-# reusing the same architecture as the BacktrackingWithForwardCheckingAgent for the requirements decomposition problem.
-class RequirementsBacktrackingWithForwardCheckingAgent(RequirementsCSPAgent):
-  def __str__(self):
-    return "Requirements Backtracking with Forward Checking Agent"
-
-
-  def __init__(self, spec):
-    super().__init__(spec)
-    self.solution = None
-
-    # for statistics
-    self.nodes_expanded = 0
-    self.backtracks = 0
-
-
-  # this will perform forward checking for the requirements decomposition problem.
-  def forward_check(self, child_id, parent_id, assignment, domains):
-    for variable in self.spec.variables:
-      if variable in assignment:
-        continue
-
-      filtered_domain = []
-
-      for candidate_parent_id, score in domains[variable]:
-        if self.is_consistent(variable, candidate_parent_id, assignment):
-          filtered_domain.append((candidate_parent_id, score))
-
-      if not filtered_domain:
-        return False
-
-      domains[variable] = filtered_domain
-
-    return True
-
-
-  def backtrack(self, assignment, domains):
-    # goal test: if the assignment is complete, return it
-    if self.is_complete(assignment):
-      return dict(assignment)
-
-    self.nodes_expanded += 1
-
-    # mrv heuristic: select the next unassigned variable (child requirement) with the fewest legal values in its domain
-    child_id = min(
-      [
-        variable
-        for variable in self.spec.variables
-        if variable not in assignment
-      ],
-      key=lambda r: len(domains[r])
-    )
-
-    # try parent requirements for the selected child requirement in order of their ranking
-    for parent_id in self.order_domain_values(child_id, domains):
-      if not self.is_consistent(child_id, parent_id, assignment):
-        continue
-
-      assignment[child_id] = parent_id
-
-      # save the current domains to restore later if needed
-      saved_domains = {
-        v: list(values)
-        for v, values
-        in domains.items()
-      }
-
-      # forward checking: prune the domains of unassigned child requirements based on the current assignment
-      if self.forward_check(child_id, parent_id, assignment, domains):
-        result = self.backtrack(assignment, domains)
-
-        if result is not None:
-          return result
-
-
-      # restore the domains if no solution was found with the current assignment
-      assignment.pop(child_id, None)
-      domains.clear()
-      domains.update(saved_domains)
-
-    self.backtracks += 1
-    return None
-
-
+  
   # this will predict the top k parent requirements for a given child requirement based on the ranking of the domain values.
   def predict_top_k_parents(self, child_id, k=5):
     ranked_domain = self.spec.get_domain(child_id)
@@ -1140,7 +1086,83 @@ class RequirementsBacktrackingWithForwardCheckingAgent(RequirementsCSPAgent):
     return precision, recall, f1_score
 
 
+# reusing the same architecture as the BacktrackingWithForwardCheckingAgent for the requirements decomposition problem.
+class RequirementsBacktrackingWithForwardCheckingAgent(RequirementsCSPAgent):
+  def __str__(self):
+    return "Requirements Backtracking with Forward Checking Agent"
+
+
+  def __init__(self, spec):
+    super().__init__(spec)
+    self.solution = None
+
+    # for statistics
+    self.backtracks = 0
+    self.initialize_search_statistics()
+
+  # this will perform forward checking for the requirements decomposition problem.
+  def forward_check(self, child_id, parent_id, assignment, domains):
+    for variable in self.spec.variables:
+      if variable in assignment:
+        continue
+
+      filtered_domain = []
+
+      for candidate_parent_id, score in domains[variable]:
+        if self.is_consistent(variable, candidate_parent_id, assignment):
+          filtered_domain.append((candidate_parent_id, score))
+
+      if not filtered_domain:
+        return False
+
+      domains[variable] = filtered_domain
+
+    return True
+
+
+  def backtrack(self, assignment, domains):
+    # goal test: if the assignment is complete, return it
+    if self.is_complete(assignment):
+      return dict(assignment)
+
+    self.nodes_expanded += 1
+
+    # mrv heuristic: select the next unassigned variable (child requirement) with the fewest legal values in its domain
+    child_id = self.select_unassigned_variable_mrv_degree(assignment, domains)
+
+    # try parent requirements for the selected child requirement in order of their ranking
+    for parent_id in self.order_domain_values(child_id, domains):
+      if not self.is_consistent(child_id, parent_id, assignment):
+        continue
+
+      assignment[child_id] = parent_id
+
+      # save the current domains to restore later if needed
+      saved_domains = {
+        v: list(values)
+        for v, values
+        in domains.items()
+      }
+
+      # forward checking: prune the domains of unassigned child requirements based on the current assignment
+      if self.forward_check(child_id, parent_id, assignment, domains):
+        result = self.backtrack(assignment, domains)
+
+        if result is not None:
+          return result
+
+
+      # restore the domains if no solution was found with the current assignment
+      assignment.pop(child_id, None)
+      domains.clear()
+      domains.update(saved_domains)
+
+    self.backtracks += 1
+    return None
+
+
   def solve(self):
+    self.initialize_search_statistics()
     assignment = {}
 
     domains = {
@@ -1177,12 +1199,43 @@ class RequirementsCBJWithNoGoodLearningAgent(RequirementsCSPAgent):
     self.no_good_hits = 0
     self.no_goods_learned = 0
 
+
+  # this will check if the assignment is consistent with the current child requirement and candidate parent requirement, considering the no-goods learned so far.
+  def consistency_conflict(self, child_id, parent_id, assignment):
+    conflicts = set()
+
+    if not self.spec.constraint_no_self(child_id, parent_id):
+      conflicts.add(child_id)
+
+    if not self.spec.constraint_level(child_id, parent_id):
+      conflicts.add(child_id)
+
+    if self.creates_cycle(child_id, parent_id, assignment):
+      current = parent_id
+
+      while current in assignment:
+        conflicts.add(current)
+        current = assignment[current]
+
+      conflicts.add(child_id)
+
+    return len(conflicts) == 0, conflicts
+
+
+  def violates_no_good(self, assignment):
+    assignment_set = frozenset(assignment.items())
+
+    for no_good in self.no_good:
+      if no_good.issubset(assignment_set):
+        self.no_good_hits += 1
+        return True
+
+    return False
+
+
   def solve(self):
     # reseting the statistics for each run
-    self.nodes_expanded = 0
-    self.backjumps = 0
-    self.no_good_hits = 0
-    self.no_goods_learned = 0
+    self.initialize_search_statistics()
     self.no_good.clear()
     self.conflict_sets = {
       variable: set()
@@ -1206,7 +1259,6 @@ class RequirementsCBJWithNoGoodLearningAgent(RequirementsCSPAgent):
     print(f"Backjumps: {self.backjumps}")
     print(f"No-good hits: {self.no_good_hits}")
     print(f"No-goods learned: {self.no_goods_learned}")
-    print(f"Solution: {solution}")
 
     return solution
 
@@ -1266,10 +1318,18 @@ class RequirementsCBJWithNoGoodLearningAgent(RequirementsCSPAgent):
 
           assignment.pop(variable, None)
 
-          return None, conflict_set
+          assigned_conflicts = {
+            var
+            for var in conflict_set
+            if var in assignment
+          }
 
-        conflict_set.discard(variable)
-        self.conflict_sets[variable].update(conflict_set)
+          return None, assigned_conflicts
+
+        # if the current variable is in the conflict set, we will update its conflict set with the new conflicts and continue exploring other values in its domain.
+        if conflict_set is not None:
+          conflict_set.discard(variable)
+          self.conflict_sets[variable].update(conflict_set)
 
       assignment.pop(variable, None)
 
@@ -1284,5 +1344,4 @@ class RequirementsCBJWithNoGoodLearningAgent(RequirementsCSPAgent):
       self.no_good.add(learned_no_good)
       self.no_goods_learned += 1
 
-    return None, None
-    
+    return None, self.conflict_sets[variable]
