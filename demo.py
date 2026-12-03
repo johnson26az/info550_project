@@ -39,8 +39,8 @@ from pathlib import Path
 
 # constansts for which agent and problem to run
 IS_RANDOM_AGENT = False # set to True to run the random agent else False to run the Word2Vec agent
-SOLVE_CROSSWORD = True # set to True to run the crossword puzzle else False to run the requirements problem
-SOLVE_REQUIREMENTS = False # set to True to run the requirements problem else False to run the crossword puzzle
+SOLVE_CROSSWORD = False # set to True to run the crossword puzzle else False to run the requirements problem
+SOLVE_REQUIREMENTS = True # set to True to run the requirements problem else False to run the crossword puzzle
 
 # constants for requirements problem
 INPUT_FILE_NAME = 'requirements_only.csv'
@@ -249,31 +249,19 @@ else:
 
         # adding timer for solving the requirement decomposition problem
         start_time = time.perf_counter()
-        solution = None
+        solution = agent_req_backtracking.solve()
 
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            spec.reset_requirement_relationships()
-            solution = agent_req_backtracking.solve()
-            is_correct, mismatches = spec.check_requirement_solution(
-                solution, requirements_solution
-            )
-        
-            if is_correct:
-                print(
-                    f"\nAGENT FOUND A CORRECT REQUIREMENTS SOLUTION "
-                    f"after {attempt} attempt(s)."
-                )
-                break
-        
-            print(f"Attempt {attempt}: agent solution did not match requirements_solution.csv.")
-        else:
-            print(
-                f"\nAGENT FAILED TO FIND A CORRECT REQUIREMENTS SOLUTION "
-                f"after {MAX_ATTEMPTS} attempts."
-            )
-            if mismatches:
-                print("Example mismatch:", mismatches[0])
-        
+        predict_top_1 = (agent_req_backtracking.predict_decomposition(k=1))
+        predict_top_3 = (agent_req_backtracking.predict_decomposition(k=3))
+        predict_top_5 = (agent_req_backtracking.predict_decomposition(k=5))
+
+        top_1_accuracy = spec.top_k_accuracy(predict_top_1, requirements_solution)
+        top_3_accuracy = spec.top_k_accuracy(predict_top_3, requirements_solution)
+        top_5_accuracy = spec.top_k_accuracy(predict_top_5, requirements_solution)
+
+        precission5, recall5, f1_score5 = spec.precision_recall_f1(predict_top_5, requirements_solution)
+        print(f"Precision: {precission5:.2f}, Recall: {recall5:.2f}, F1: {f1_score5:.2f}")
+
         elapsed_seconds = time.perf_counter() - start_time
         print_elapsed_time(elapsed_seconds)
 

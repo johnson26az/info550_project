@@ -905,38 +905,50 @@ class Specification:
       return expected_parents
 
 
-   # return whether the agent solution matches the expected solution from the CSV file
-   def check_requirement_solution(self, agent_solution, correct_solution):
-      mismatches = []
-
-      for requirement_id, allowed_parents in correct_solution.items():
-         actual_parent = agent_solution.get(requirement_id)
-         if isinstance(actual_parent, str):
-            actual_parents = {actual_parent}
-         else:
-            actual_parents = set(actual_parent or ())
-
-         if actual_parents != allowed_parents:
-            mismatches.append(
-               f"{requirement_id}: "
-               f"expected parents "
-               f"{sorted(allowed_parents)}, "
-               f"got {sorted(actual_parents)}"
-            )
-
-      unexpected_requirements = set(agent_solution) - set(correct_solution)
-      
-      for requirement_id in sorted(unexpected_requirements):
-         mismatches.append(
-            f"{requirement_id}: "
-            f"not present in CSV solution"
-         )
-
-      return (len(mismatches) == 0, mismatches)
-
-
    # clear requirement relationships
    def reset_requirement_relationships(self):
       for requirement in self.requirements.values():
          requirement.parents.clear()
          requirement.children.clear()
+
+
+   # check if the solution matches the correct solution
+   # precision, recall, and F1 score are calculated based on the predicted and corrected solutions.
+   # precision is the ratio of true positives to the sum of true positives and false positives.
+   # recall is the ratio of true positives to the sum of true positives and false negatives.
+   # F1 score is the harmonic mean of precision and recall.
+   def precision_recall_f1(self, predicted, corrected_solution):
+      true_positives = 0
+      false_positives = 0
+      false_negatives = 0
+
+      for req_id, expected_parents in corrected_solution.items():
+         predicted_parents = set(predicted.get(req_id, []))
+
+         true_positives += len(expected_parents & predicted_parents)
+         false_positives += len(predicted_parents - expected_parents)
+         false_negatives += len(expected_parents - predicted_parents)
+
+      precision = true_positives / (true_positives + false_positives) if (true_positives + false_positives) > 0 else 0.0
+      recall = true_positives / (true_positives + false_negatives) if (true_positives + false_negatives) > 0 else 0.0
+      f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0.0
+
+      return precision, recall, f1_score
+
+
+   # check if the solution matches the correct solution
+   # top-k accuracy is calculated based on the predicted and corrected solutions.
+   # top-k accuracy is the ratio of requirements for which at least one of the predicted parents is in the set of expected parents.
+   def top_k_accuracy(self, predicted, corrected_solution):
+      correct = 0
+      total = 0
+
+      for req_id, expected_parents in corrected_solution.items():
+         predicted_parents = set(predicted.get(req_id, []))
+
+         if expected_parents & predicted_parents:
+            correct += 1
+
+         total += 1
+
+      return correct / total if total > 0 else 0.0

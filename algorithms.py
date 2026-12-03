@@ -1042,7 +1042,7 @@ class RequirementsBacktrackingWithForwardCheckingAgent(RequirementsCSPAgent):
         if self.is_consistent(variable, candidate_parent_id, assignment):
           filtered_domain.append((candidate_parent_id, score))
 
-      if len(filtered_domain) == 0:
+      if not filtered_domain:
         return False
 
       domains[variable] = filtered_domain
@@ -1100,7 +1100,7 @@ class RequirementsBacktrackingWithForwardCheckingAgent(RequirementsCSPAgent):
 
   # this will predict the top k parent requirements for a given child requirement based on the ranking of the domain values.
   def predict_top_k_parents(self, child_id, k=5):
-    ranked_domain = self.rank_domain(child_id)
+    ranked_domain = self.spec.get_domain(child_id)
 
     return [parent_id for parent_id, score in ranked_domain[:k]]
 
@@ -1122,9 +1122,8 @@ class RequirementsBacktrackingWithForwardCheckingAgent(RequirementsCSPAgent):
     total_fn = 0
 
     for req_id in expected:
-      actual = expected[req_id]
-
-      pred = predicted.get(req_id, set())
+      actual = set(expected[req_id])
+      pred = set(predicted.get(req_id, []))
 
       tp = len(pred & actual)
       fp = len(pred - actual)
