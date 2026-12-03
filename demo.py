@@ -22,14 +22,12 @@ algorithm and one player uses another. If your problem is snake, you might show 
 #demoGame.playGame()
 
 #######################################################################
-# Addition to the template for INFO 450/550.
+# Addition to the template for ISTA 450/INFO 550.
 # demo.py
 #######################################################################
 
 from crosswords.puzzle01 import crossword as crossword01
-from crosswords.puzzle02 import crossword as crossword02
-from crosswords.puzzle03_x import crossword as crossword03
-from crosswords.puzzle04_x import crossword as crossword04
+from crosswords.puzzle05 import crossword as crossword02
 
 from problems import Crossword, CrosswordPuzzle, Specification
 
@@ -41,8 +39,8 @@ from pathlib import Path
 
 # constansts for which agent and problem to run
 IS_RANDOM_AGENT = False # set to True to run the random agent else False to run the Word2Vec agent
-SOLVE_CROSSWORD = False # set to True to run the crossword puzzle else False to run the requirements problem
-SOLVE_REQUIREMENTS = True # set to True to run the requirements problem else False to run the crossword puzzle
+SOLVE_CROSSWORD = True # set to True to run the crossword puzzle else False to run the requirements problem
+SOLVE_REQUIREMENTS = False # set to True to run the requirements problem else False to run the crossword puzzle
 
 # constants for requirements problem
 INPUT_FILE_NAME = 'requirements_only.csv'
@@ -55,8 +53,8 @@ MAX_ATTEMPTS = 10
 
 # supporting functions in the demo.py file
 def print_elapsed_time(elapsed_seconds):
-    print(f"Elapsed time: {elapsed_seconds:.2f} seconds")
-    print(f"Elapsed time: {elapsed_seconds / 60:.2f} minutes\n")
+    print(f"Elapsed time: {elapsed_seconds:.3f} seconds")
+    print(f"Elapsed time: {elapsed_seconds / 60:.3f} minutes\n")
 
 
 def test_word2vec_agent():
@@ -175,17 +173,16 @@ if IS_RANDOM_AGENT:
     random_agent.print_solution(solution)
 else:
     if SOLVE_CROSSWORD:
-        CORRECT_SOLUTION = [list(row) for row in crossword01["solution_grid"]]
-        MAX_ATTEMPTS = 10
+        CORRECT_SOLUTION = [list(row) for row in crossword02["solution_grid"]]
 
         # testing calls
         #test_word2vec_agent()
 
         # creating the crossword puzzle object
         cw = Crossword(
-            grid = crossword01["grid"], # loads the grid
-            clues = crossword01["clues"], # loads the clues
-            word_bank = crossword01["word_bank"] # loads the word bank
+            grid = crossword02["grid"], # loads the grid
+            clues = crossword02["clues"], # loads the clues
+            word_bank = crossword02["word_bank"] # loads the word bank
         )
         cw.print_grid()
         #cw.print_clues()
@@ -193,8 +190,15 @@ else:
 
         bactrackingwforwardagent = BacktrackingWithForwardCheckingAgent(puzzle)
         print(f"Running {bactrackingwforwardagent.__str__()}...")
-       
-        solution = bactrackingwforwardagent.solve()
+
+        start_time = time.perf_counter()
+        try:
+            solution = bactrackingwforwardagent.solve()
+        except Exception as e:
+            print(f"Error occurred while solving the puzzle: {e}")
+        finally:
+            elapsed_seconds = time.perf_counter() - start_time
+            print_elapsed_time(elapsed_seconds)
 
         if solution:
             print("\nAgent found a solution:")
@@ -220,38 +224,6 @@ else:
             print("Agent's last attempted solution:")
             cbjagent.print_solution(solution)
 
-        
-        '''
-        # running the Node2VecBacktrackingWithForwardCheckingAgent on the same puzzle
-        agent2 = Node2VecBacktrackingWithForwardCheckingAgent(puzzle)
-        print(f"Running {agent2.__str__()}...")
-        game2 = PuzzleGame(puzzle, agent2, MAX_ATTEMPTS, CORRECT_SOLUTION)
-
-        # adding timer for solving the puzzle
-        start_time = time.perf_counter()
-        try:
-            game2.solve_the_puzzle()
-        finally:
-            elapsed_seconds = time.perf_counter() - start_time
-            print_elapsed_time(elapsed_seconds)
-
-        start_time = 0 # reseting the timer for the next agent
-
-        # running the Node2VecConflictDirectedBackjumpingWithNoGoodLearningAgent on the same puzzle
-        agent3 = Node2VecConflictDirectedBackjumpingWithNoGoodLearningAgent(puzzle)
-        print(f"Running {agent3.__str__()}...")
-        game3 = PuzzleGame(puzzle, agent3, MAX_ATTEMPTS, CORRECT_SOLUTION)
-
-        # adding timer for solving the puzzle
-        start_time = time.perf_counter()
-        try:
-            game3.solve_the_puzzle()
-        finally:
-            elapsed_seconds = time.perf_counter() - start_time
-            print_elapsed_time(elapsed_seconds)
-
-    '''
-
     if SOLVE_REQUIREMENTS: # requirements problem
         # try to see if the input file exists
         if not INPUT_FILE.exists():
@@ -272,8 +244,8 @@ else:
         #spec.print_graph()
 
         # creating the agent
-        agent_req_0 = RequirementsBacktrackingWithForwardCheckingAgent(spec)
-        print(f"Running {agent_req_0.__str__()}...")
+        agent_req_backtracking = RequirementsBacktrackingWithForwardCheckingAgent(spec)
+        print(f"Running {agent_req_backtracking.__str__()}...")
 
         # adding timer for solving the requirement decomposition problem
         start_time = time.perf_counter()
@@ -281,7 +253,7 @@ else:
 
         for attempt in range(1, MAX_ATTEMPTS + 1):
             spec.reset_requirement_relationships()
-            solution = agent_req_0.solve()
+            solution = agent_req_backtracking.solve()
             is_correct, mismatches = spec.check_requirement_solution(
                 solution, requirements_solution
             )
@@ -305,5 +277,5 @@ else:
         elapsed_seconds = time.perf_counter() - start_time
         print_elapsed_time(elapsed_seconds)
 
-        print(f"{agent_req_0.__str__()} solution:")
-        agent_req_0.print_solution(solution)
+        print(f"{agent_req_backtracking.__str__()} solution:")
+        agent_req_backtracking.print_solution(solution)

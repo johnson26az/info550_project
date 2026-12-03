@@ -6,7 +6,7 @@ import problems as prb
 import algorithms as alg
 
 compsToRun = [0]
-
+'''
 if 0 in compsToRun: 
   winsZero=0
   winsOne=0
@@ -23,9 +23,10 @@ if 0 in compsToRun:
       draws+=1  
       
   print(f"P0 Wins: {winsZero}\nP1 Wins: {winsOne}\nDraws: {draws}")  
-  
+
+'''
 #######################################################################
-# Addition to the template for INFO 450/550.
+# Addition to the template for ISTA 450/INFO 550.
 # comparisons.py
 #######################################################################
 
