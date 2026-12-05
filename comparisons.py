@@ -270,10 +270,10 @@ def main():
   # creating the crossword puzzle object
   crossword_puzzles = {
     "crossword01": crossword01,
-    "crossword02": crossword02
-    #"crossword03": crossword03,
-    #"crossword04": crossword04,
-    #"crossword05": crossword05
+    "crossword02": crossword02,
+    "crossword03": crossword03,
+    "crossword04": crossword04,
+    "crossword05": crossword05
     }
 
   for puzzle_name, crossword_data in crossword_puzzles.items():
