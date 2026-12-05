@@ -1746,7 +1746,7 @@ class RequirementsTFIDFAgent():
     return ranked
 
 
-  def decompose(self):
+  def solve(self):
     for requirement in self.spec.requirements.values():
       candidates = self.rank_parent_candidates(requirement)
 

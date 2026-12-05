@@ -1,0 +1,10 @@
+problem,agent,precision,recall,f1_score,top_1_accuracy,top_3_accuracy,top_5_accuracy,status,elapsed_time,solution_found,puzzle,nodes_expanded,backtracks,backjumps,no_good_hits,no_goods_learned
+Requirements Decomposition,Requirements Backtracking with Forward Checking Agent,0.20862068965517241,0.32791327913279134,0.25500526870389884,0.41379310344827586,0.6637931034482759,0.7327586206896551,solved,0.36775289999999927,,,,,,,
+Requirements Decomposition,Requirements Conflict-Directed Backjumping with No-Good Learning Agent,0.20862068965517241,0.32791327913279134,0.25500526870389884,0.41379310344827586,0.6637931034482759,0.7327586206896551,solved,0.00760230000000206,,,,,,,
+Requirements Decomposition,Requirements TF-IDF Agent,0.46551724137931033,0.14634146341463414,0.22268041237113403,,,,,0.161276799999996,False,,,,,,
+Crossword Puzzle,Word2Vec Backtracking with Forward Checking Agent,,,,,,,,1.310262899999998,True,crossword01,82,0,,,
+Crossword Puzzle,Word2Vec Conflict-Directed Backjumping with No-Good Learning Agent,,,,,,,,1.857224500000001,True,crossword01,695,,1,23,11395
+Crossword Puzzle,TF-IDF VSM Cosine Similarity Agent,,,,,,,,1.155637899999988,False,crossword01,,,,,
+Crossword Puzzle,Word2Vec Backtracking with Forward Checking Agent,,,,,,,,1.1388370000000236,True,crossword02,80,0,,,
+Crossword Puzzle,Word2Vec Conflict-Directed Backjumping with No-Good Learning Agent,,,,,,,,1.2786582999999894,True,crossword02,219,,10,0,1733
+Crossword Puzzle,TF-IDF VSM Cosine Similarity Agent,,,,,,,,1.2060836999999935,False,crossword02,,,,,

@@ -105,6 +105,7 @@ print("\nStarting the demo...\n"\
       f"IS_RANDOM_AGENT: {IS_RANDOM_AGENT}\n"\
       f"SOLVE_CROSSWORD: {SOLVE_CROSSWORD}\n"
       f"SOLVE_REQUIREMENTS: {SOLVE_REQUIREMENTS}\n"\
+      f"RUNNING THE DEMO....."
       )
 
 # the random agent is not up to date with the latest changes from Node2Vec to Word2Vec.
@@ -237,6 +238,8 @@ else:
 
         print_agent_solution(tfidf_agent, solution)
 
+        print("\nDemo Crossword complete...")
+
 
     if SOLVE_REQUIREMENTS: # requirements problem
         # try to see if the input file exists
@@ -313,8 +316,9 @@ else:
         print("\n\n")
         print(f"Running {req_tfidf_agent.__str__()}...")
 
+
         start_time = time.perf_counter()
-        req_tfidf_agent.decompose()
+        req_tfidf_agent.solve()
         elapsed_seconds = time.perf_counter() - start_time
 
         req_tfidf_solution = {
@@ -333,3 +337,5 @@ else:
         for req_id, parent_ids in req_tfidf_solution.items():
             if parent_ids:
                 print(f"{req_id} -> {', '.join(sorted(parent_ids))}")
+
+        print("\nDemo Requirements complete...")

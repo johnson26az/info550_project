@@ -32,7 +32,8 @@ if 0 in compsToRun:
 #######################################################################
 
 from pathlib import Path
-import time
+import time, csv
+from multiprocessing import Process, Queue
 
 from crosswords.puzzle01 import crossword as crossword01
 from crosswords.puzzle02 import crossword as crossword02
@@ -51,8 +52,9 @@ INPUT_FILE = Path(__file__).parent / "data" / INPUT_FILE_NAME
 REQ_SOLUTION_NAME = 'requirements_solution.csv'
 REQ_SOLUTION_FILE = Path(__file__).parent / "data" / REQ_SOLUTION_NAME
 
-# constants for crossword problem
-CORRECT_SOLUTION = [list(row) for row in crossword02["solution_grid"]]
+TIME_SECONDS = 300  # 5 minutes timeout for each agent
+TIME_SECONDS_1 = 120  # 2 minute timeout for each agent
+
 
 # helper functions
 def print_elapsed_time(elapsed_seconds):
@@ -69,155 +71,360 @@ def print_agent_solution(agent, solution):
     agent.print_solution(solution)
 
 
-print("\nStarting the comparisons...\n")
+def solve_agent_worker(agent, queue):
+  try:
+    solution = agent.solve()
+    result = {
+       "solution": solution,
+       "solution_found": solution is not None,
+       "nodes_expanded": getattr(agent, "nodes_expanded", None),
+       "backtracks": getattr(agent, "backtracks", None),
+       "backjumps": getattr(agent, "backjumps", None),
+       "no_good_hits": getattr(agent, "no_good_hits", None),
+       "no_goods_learned": getattr(agent, "no_goods_learned", None)
+      }
+    queue.put(result)
 
-# setting up the input and solution files for the requirements problem
-# try to see if the input file exists
-if not INPUT_FILE.exists():
-  raise FileNotFoundError(f"Input file not found: {INPUT_FILE}")
+  except Exception as e:
+    queue.put({"error": str(e)})
 
-# establishing the specification and loading the requirements
-spec = Specification()
-spec.load_req(INPUT_FILE)
-# debug - check if the requirements were loaded correctly
-print(f"Loaded {len(spec.requirements)} requirements")
+# using multiprocessing to run the agent with a timeout
+# this helps to avoid infinite loops or long-running computations in the agents
+def solve_agent_with_timeout(agent, timeout_seconds):
+    queue = Queue()
+    process = Process(target=solve_agent_worker, args=(agent, queue))
 
-# loading the expected parents from the solution file
-if not REQ_SOLUTION_FILE.exists():
-  raise FileNotFoundError(f"Solution file not found: {REQ_SOLUTION_FILE}")
-requirements_solution = spec.load_correct_solution(REQ_SOLUTION_FILE)
+    process.start()
+    process.join(timeout_seconds)
+  
+    if process.is_alive():
+        print(f"\n{agent} timed out after {timeout_seconds} seconds.")
+        process.terminate()
+        process.join()
 
-spec.build_graph()
-#spec.print_graph()
+        return None  # Indicate that the agent did not finish in time
 
-# requirement backtracking with forward checking agent
-agent_req_backtracking = RequirementsBacktrackingWithForwardCheckingAgent(spec)
-print(f"Running {agent_req_backtracking.__str__()}...")
+    if not queue.empty():
+        result = queue.get()
+        if "error" in result:
+            print(f"\n{agent} raised an exception: {result['error']}")
+            return None
+        return result
 
-# adding timer for solving the requirement decomposition problem
-start_time = time.perf_counter()
-solution = agent_req_backtracking.solve()
-
-predict_top_1 = (agent_req_backtracking.predict_decomposition(k=1))
-predict_top_3 = (agent_req_backtracking.predict_decomposition(k=3))
-predict_top_5 = (agent_req_backtracking.predict_decomposition(k=5))
-
-top_1_accuracy = spec.top_k_accuracy(predict_top_1, requirements_solution)
-top_3_accuracy = spec.top_k_accuracy(predict_top_3, requirements_solution)
-top_5_accuracy = spec.top_k_accuracy(predict_top_5, requirements_solution)
-
-precission5, recall5, f1_score5 = spec.precision_recall_f1(predict_top_5, requirements_solution)
-print(f"Precision: {precission5:.2f}, Recall: {recall5:.2f}, F1: {f1_score5:.2f}")
-
-elapsed_seconds = time.perf_counter() - start_time
-print_elapsed_time(elapsed_seconds)
-
-print_agent_solution(agent_req_backtracking, solution)
+    return None  # Indicate that no result was obtained
 
 
-# requirement cbj with no-good learning agent
+# main function to run the comparisons
+# Windows guard for multiprocessing
+def main():
+  statistics = [] # for storing the statistics of each agent for later analysis
 
-agent_req_cbj = RequirementsCBJWithNoGoodLearningAgent(spec)
-print(f"Running {agent_req_cbj.__str__()}...")
+  print("\nStarting the comparisons...\n")
 
-# adding timer for solving the requirement decomposition problem
-start_time = time.perf_counter()
-solution = agent_req_cbj.solve()
+  # setting up the input and solution files for the requirements problem
+  # try to see if the input file exists
+  if not INPUT_FILE.exists():
+    raise FileNotFoundError(f"Input file not found: {INPUT_FILE}")
 
-# making predictions for the CBJ agent
-predict_top_1_cbj = (agent_req_cbj.predict_decomposition(k=1))
-predict_top_3_cbj = (agent_req_cbj.predict_decomposition(k=3))
-predict_top_5_cbj = (agent_req_cbj.predict_decomposition(k=5))
+  # establishing the specification and loading the requirements
+  spec = Specification()
+  spec.load_req(INPUT_FILE)
+  # debug - check if the requirements were loaded correctly
+  print(f"Loaded {len(spec.requirements)} requirements")
 
-top_1_accuracy_cbj = spec.top_k_accuracy(predict_top_1_cbj, requirements_solution)
-top_3_accuracy_cbj = spec.top_k_accuracy(predict_top_3_cbj, requirements_solution)  
-top_5_accuracy_cbj = spec.top_k_accuracy(predict_top_5_cbj, requirements_solution)  
+  # loading the expected parents from the solution file
+  if not REQ_SOLUTION_FILE.exists():
+    raise FileNotFoundError(f"Solution file not found: {REQ_SOLUTION_FILE}")
+  requirements_solution = spec.load_correct_solution(REQ_SOLUTION_FILE)
 
-precission5_cbj, recall5_cbj, f1_score5_cbj = spec.precision_recall_f1(predict_top_5_cbj, requirements_solution)
-print(f"Precision: {precission5_cbj:.2f}, Recall: {recall5_cbj:.2f}, F1: {f1_score5_cbj:.2f}")
+  spec.build_graph()
+  #spec.print_graph()
 
-elapsed_seconds = time.perf_counter() - start_time
-print_elapsed_time(elapsed_seconds)
+  # requirement backtracking with forward checking agent
+  agent_req_backtracking = RequirementsBacktrackingWithForwardCheckingAgent(spec)
+  print(f"Running {agent_req_backtracking.__str__()}...")
 
-print_agent_solution(agent_req_cbj, solution)
+  # adding timer for solving the requirement decomposition problem
+  start_time = time.perf_counter()
+  solution = agent_req_backtracking.solve()  # no timeout for this agent
 
+  predict_top_1 = (agent_req_backtracking.predict_decomposition(k=1))
+  predict_top_3 = (agent_req_backtracking.predict_decomposition(k=3))
+  predict_top_5 = (agent_req_backtracking.predict_decomposition(k=5))
 
-# requirements TF-IDF
-spec.reset_requirement_relationships()
-req_tfidf_agent = RequirementsTFIDFAgent(spec)
-print("\n\n")
-print(f"Running {req_tfidf_agent.__str__()}...")
+  # storing the statistics for the backtracking agent
+  top_1_accuracy = spec.top_k_accuracy(predict_top_1, requirements_solution)
+  top_3_accuracy = spec.top_k_accuracy(predict_top_3, requirements_solution)
+  top_5_accuracy = spec.top_k_accuracy(predict_top_5, requirements_solution)
 
-start_time = time.perf_counter()
-req_tfidf_agent.decompose()
-elapsed_seconds = time.perf_counter() - start_time
+  precission5, recall5, f1_score5 = spec.precision_recall_f1(predict_top_5, requirements_solution)
+  print(f"Precision: {precission5:.2f}, Recall: {recall5:.2f}, F1: {f1_score5:.2f}")
 
-req_tfidf_solution = {
-  requirement.req_id: {
-    parent.req_id for parent in requirement.parents
-  }
-
-  for requirement in spec.requirements.values()
-}
-
-precision, recall, f1_score = spec.precision_recall_f1(
-  req_tfidf_solution,
-  requirements_solution
-)
-
-print(f"Precision: {precision:.2f}, Recall: {recall:.2f}, F1: {f1_score:.2f}")
-print_elapsed_time(elapsed_seconds)
-print("\nRequirements TF-IDF decomposition:")
-
-for req_id, parent_ids in req_tfidf_solution.items():
-  if parent_ids:
-    print(f"{req_id} -> {', '.join(sorted(parent_ids))}")
-
-
-
-# creating the crossword puzzle object
-cw = Crossword(
-  grid = crossword01["grid"], # loads the grid
-  clues = crossword01["clues"], # loads the clues
-  word_bank = crossword01["word_bank"] # loads the word bank
-  )
-cw.print_grid()
-#cw.print_clues()
-puzzle = CrosswordPuzzle(cw) # creating the crossword puzzle object
-
-
-# Backtracking with forward checking agent
-bactrackingwforwardagent = BacktrackingWithForwardCheckingAgent(puzzle)
-print(f"Running {bactrackingwforwardagent.__str__()}...")
-
-start_time = time.perf_counter()
-try:
-  solution = bactrackingwforwardagent.solve()
-except Exception as e:
-  print(f"Error occurred while solving the puzzle: {e}")
-finally:
   elapsed_seconds = time.perf_counter() - start_time
   print_elapsed_time(elapsed_seconds)
 
-print_agent_solution(bactrackingwforwardagent, solution)
-print("\n\n")
+  print_agent_solution(agent_req_backtracking, solution)
+
+  statistics.append({
+    "problem": "Requirements Decomposition",
+    "agent": agent_req_backtracking.__str__(),
+    "precision": precission5,
+    "recall": recall5,
+    "f1_score": f1_score5,
+    "top_1_accuracy": top_1_accuracy,
+    "top_3_accuracy": top_3_accuracy,
+    "top_5_accuracy": top_5_accuracy,
+    "status": "solved" if solution is not None else "not solved",
+    "elapsed_time": elapsed_seconds
+  })
 
 
-# CBJ with no-good learning agent
-cbj_puzzle = CrosswordPuzzle(cw) # creating a new crossword puzzle object for the CBJ agent
-cbjagent = CBJWithNoGoodLearningAgent(cbj_puzzle)
-print(f"Running {cbjagent.__str__()}...")
+  # requirement cbj with no-good learning agent
 
-solution = cbjagent.solve()
+  agent_req_cbj = RequirementsCBJWithNoGoodLearningAgent(spec)
+  print(f"Running {agent_req_cbj.__str__()}...")
 
-print_agent_solution(cbjagent, solution)
+  # adding timer for solving the requirement decomposition problem
+  start_time = time.perf_counter()
+  solution = agent_req_cbj.solve()  # no timeout for this agent
+
+  # making predictions for the CBJ agent
+  predict_top_1_cbj = (agent_req_cbj.predict_decomposition(k=1))
+  predict_top_3_cbj = (agent_req_cbj.predict_decomposition(k=3))
+  predict_top_5_cbj = (agent_req_cbj.predict_decomposition(k=5))
+
+  top_1_accuracy_cbj = spec.top_k_accuracy(predict_top_1_cbj, requirements_solution)
+  top_3_accuracy_cbj = spec.top_k_accuracy(predict_top_3_cbj, requirements_solution)  
+  top_5_accuracy_cbj = spec.top_k_accuracy(predict_top_5_cbj, requirements_solution)  
+
+  precission5_cbj, recall5_cbj, f1_score5_cbj = spec.precision_recall_f1(predict_top_5_cbj, requirements_solution)
+  print(f"Precision: {precission5_cbj:.2f}, Recall: {recall5_cbj:.2f}, F1: {f1_score5_cbj:.2f}")
+
+  elapsed_seconds = time.perf_counter() - start_time
+  print_elapsed_time(elapsed_seconds)
+
+  print_agent_solution(agent_req_cbj, solution)
+
+  statistics.append({
+    "problem": "Requirements Decomposition",
+    "agent": agent_req_cbj.__str__(),
+    "precision": precission5_cbj,
+    "recall": recall5_cbj,
+    "f1_score": f1_score5_cbj,
+    "top_1_accuracy": top_1_accuracy_cbj,
+    "top_3_accuracy": top_3_accuracy_cbj,
+    "top_5_accuracy": top_5_accuracy_cbj,
+    "status": "solved" if solution is not None else "not solved",
+    "elapsed_time": elapsed_seconds
+  })
 
 
-# TF-IDF, VSM, cosine similarity
-tfidf_agent = TFIDF_VSM_CosineSimilarityAgent(puzzle)
-print("\n\n")
-print(f"Running {tfidf_agent.__str__()}...")
+  # requirements TF-IDF
+  spec.reset_requirement_relationships()
+  agent_req_tfidf = RequirementsTFIDFAgent(spec)
+  print("\n\n")
+  print(f"Running {agent_req_tfidf.__str__()}...")
 
-solution = tfidf_agent.solve()
+  start_time = time.perf_counter()
+  solution = agent_req_tfidf.solve()  # no timeout for this agent
+  elapsed_seconds = time.perf_counter() - start_time
 
-print_agent_solution(tfidf_agent, solution)
+  req_tfidf_solution = {
+    requirement.req_id: {
+      parent.req_id for parent in requirement.parents
+    }
+
+    for requirement in spec.requirements.values()
+  }
+
+  precision, recall, f1_score = spec.precision_recall_f1(
+    req_tfidf_solution,
+    requirements_solution
+  )
+
+  print(f"Precision: {precision:.2f}, Recall: {recall:.2f}, F1: {f1_score:.2f}")
+  print_elapsed_time(elapsed_seconds)
+  print("\nRequirements TF-IDF decomposition:")
+
+  for req_id, parent_ids in req_tfidf_solution.items():
+    if parent_ids:
+      print(f"{req_id} -> {', '.join(sorted(parent_ids))}")
+
+  statistics.append({
+    "problem": "Requirements Decomposition",
+    "agent": agent_req_tfidf.__str__(),
+    "precision": precision,
+    "recall": recall,
+    "f1_score": f1_score,
+    "solution_found": solution is not None,
+    "elapsed_time": elapsed_seconds
+  })
+
+
+  # Crossword puzzle comparisons
+  status = ("Timeout"
+            if solution is None
+            else "Solved"
+  )
+
+  # creating the crossword puzzle object
+  crossword_puzzles = {
+    "crossword01": crossword01,
+    "crossword02": crossword02
+    #"crossword03": crossword03,
+    #"crossword04": crossword04,
+    #"crossword05": crossword05
+    }
+
+  for puzzle_name, crossword_data in crossword_puzzles.items():
+    print(f"\n\nSolving {puzzle_name}...")
+
+    cw = Crossword(
+      grid = crossword_data['grid'],
+      clues = crossword_data['clues'],
+      word_bank = crossword_data['word_bank']
+    )
+
+    cw.print_grid()
+    #cw.print_clues()
+    puzzle = CrosswordPuzzle(cw) # creating the crossword puzzle object
+
+    expected_solution = [list(row) for row in crossword_data['solution_grid']]
+
+    # Backtracking with forward checking agent
+    bactrackingwforwardagent = BacktrackingWithForwardCheckingAgent(puzzle)
+    print(f"Running {bactrackingwforwardagent.__str__()}...")
+    print(f"Solving {puzzle_name} ...")
+
+    start_time = time.perf_counter()
+    result = solve_agent_with_timeout(bactrackingwforwardagent, timeout_seconds=TIME_SECONDS)  # 5 minutes timeout
+    elapsed_seconds = time.perf_counter() - start_time
+
+    solution = result["solution"] if result is not None else None
+    print_elapsed_time(elapsed_seconds)
+    if result is not None:
+      print_agent_solution(bactrackingwforwardagent, solution)
+    else:
+      print("No solution result was returned (timeout or worker error).")
+    print("\n\n")
+
+    # printing the result into the csv file
+    if result is None:
+      statistics.append({
+        "problem": "Crossword Puzzle",
+        "puzzle": puzzle_name,
+        "agent": bactrackingwforwardagent.__str__(),
+        "solution_found": False,
+        "elapsed_time": elapsed_seconds,
+        "nodes_expanded": None,
+        "backtracks": None
+      })
+    else:  
+      statistics.append({
+        "problem": "Crossword Puzzle",
+        "puzzle": puzzle_name,
+        "agent": bactrackingwforwardagent.__str__(),
+        "solution_found": result["solution_found"],
+        "elapsed_time": elapsed_seconds,
+        "nodes_expanded": result["nodes_expanded"],
+        "backtracks": result["backtracks"]
+      })
+
+
+    # CBJ with no-good learning agent
+    cbj_puzzle = CrosswordPuzzle(cw) # creating a new crossword puzzle object for the CBJ agent
+    cbjagent = CBJWithNoGoodLearningAgent(cbj_puzzle)
+    print(f"Running {cbjagent.__str__()}...")
+    print(f"Solving {puzzle_name} ...")
+
+    start_time = time.perf_counter()
+    result = solve_agent_with_timeout(cbjagent, timeout_seconds=TIME_SECONDS)  # 5 minutes timeout
+    elapsed_seconds = time.perf_counter() - start_time
+
+    solution = result["solution"] if result is not None else None
+    print_elapsed_time(elapsed_seconds)
+    if result is not None:
+      print_agent_solution(cbjagent, solution)
+    else:
+      print("No solution result was returned (timeout or worker error).")
+
+    # printing the result into the csv file
+    if result is None:
+      statistics.append({
+        "problem": "Crossword Puzzle",
+        "puzzle": puzzle_name,
+        "agent": cbjagent.__str__(),
+        "solution_found": False,
+        "elapsed_time": elapsed_seconds,
+        "nodes_expanded": None,
+        "backjumps": None,
+        "no_good_hits": None,
+        "no_goods_learned": None
+      })
+    else:
+      statistics.append({
+        "problem": "Crossword Puzzle",
+        "puzzle": puzzle_name,
+        "agent": cbjagent.__str__(),
+        "solution_found": result["solution_found"],
+        "elapsed_time": elapsed_seconds,
+        "nodes_expanded": result["nodes_expanded"],
+        "backjumps": result["backjumps"],
+        "no_good_hits": result["no_good_hits"],
+        "no_goods_learned": result["no_goods_learned"]
+      })
+
+
+    # TF-IDF, VSM, cosine similarity
+    tfidf_puzzle = CrosswordPuzzle(cw) # creating a new crossword puzzle object for the TF-IDF agent
+    tfidf_agent = TFIDF_VSM_CosineSimilarityAgent(tfidf_puzzle)
+    print(f"Running {tfidf_agent.__str__()}...")
+    print(f"Solving {puzzle_name} ...")
+
+    start_time = time.perf_counter()
+    result = solve_agent_with_timeout(tfidf_agent, timeout_seconds=TIME_SECONDS_1)
+    elapsed_seconds = time.perf_counter() - start_time
+
+    solution = result["solution"] if result is not None else None
+    print_elapsed_time(elapsed_seconds)
+    if result is not None:
+      print_agent_solution(tfidf_agent, solution)
+    else:
+      print("No solution result was returned (timeout or worker error).")
+
+    # printing the result into the csv file
+    if result is None:
+      statistics.append({
+        "problem": "Crossword Puzzle",
+        "puzzle": puzzle_name,
+        "agent": tfidf_agent.__str__(),
+        "solution_found": False,
+        "elapsed_time": elapsed_seconds
+      })
+    else:
+      statistics.append({
+        "problem": "Crossword Puzzle",
+        "puzzle": puzzle_name,
+        "agent": tfidf_agent.__str__(),
+        "solution_found": result["solution_found"],
+        "elapsed_time": elapsed_seconds
+      })
+
+  print("\nAll comparisons completed.")
+
+  print("\nPrinting statistics for all agents and problems...")
+  ouput_file = Path(__file__).parent / "data" / "comparison_statistics.csv"
+  with open(ouput_file, mode='w', newline='') as csvfile:
+    fieldnames = list(dict.fromkeys(
+      key for stat in statistics for key in stat
+    ))
+    writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+
+    writer.writeheader()
+    for stat in statistics:
+        writer.writerow(stat)
+
+  print(f"Statistics saved to {ouput_file}")
+
+if __name__ == "__main__":
+    main()
