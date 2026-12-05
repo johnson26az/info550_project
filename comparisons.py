@@ -30,3 +30,42 @@ if 0 in compsToRun:
 # comparisons.py
 #######################################################################
 
+from pathlib import Path
+
+from crosswords.puzzle01 import crossword as crossword01
+from crosswords.puzzle02 import crossword as crossword02
+from crosswords.puzzle03 import crossword as crossword03
+from crosswords.puzzle04 import crossword as crossword04
+from crosswords.puzzle05 import crossword as crossword05
+
+from problems import Crossword, CrosswordPuzzle, Specification
+
+from algorithms import BacktrackingWithForwardCheckingAgent, CBJWithNoGoodLearningAgent
+from algorithms import RequirementsBacktrackingWithForwardCheckingAgent, RequirementsCBJWithNoGoodLearningAgent
+
+# constants for requirements problem
+INPUT_FILE_NAME = 'requirements_only.csv'
+INPUT_FILE = Path(__file__).parent / "data" / INPUT_FILE_NAME
+REQ_SOLUTION_NAME = 'requirements_solution.csv'
+REQ_SOLUTION_FILE = Path(__file__).parent / "data" / REQ_SOLUTION_NAME
+
+# constants for crossword problem
+CORRECT_SOLUTION = [list(row) for row in crossword02["solution_grid"]]
+
+# helper functions
+def print_elapsed_time(elapsed_seconds):
+    print(f"Elapsed time: {elapsed_seconds:.3f} seconds")
+    print(f"Elapsed time: {elapsed_seconds / 60:.3f} minutes\n")
+
+print("\nStarting the comparisons...\n")
+
+
+
+
+
+
+
+
+
+
+# comparison of the crossword solvers

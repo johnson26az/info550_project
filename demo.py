@@ -98,6 +98,7 @@ print("\nStarting the demo...\n"\
       f"SOLVE_REQUIREMENTS: {SOLVE_REQUIREMENTS}\n"\
       )
 
+# the random agent is not up to date with the latest changes from Node2Vec to Word2Vec.
 if IS_RANDOM_AGENT:
     CORRECT_SOLUTION = [list(row) for row in crossword03["solution_grid"]]
 
