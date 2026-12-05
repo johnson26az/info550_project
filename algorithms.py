@@ -334,6 +334,8 @@ import numpy as np
 import re, os, gc, math
 
 from collections import Counter
+from matplotlib import text
+from problems import STOP_WORDS
 
 TOP_DOMAIN_SIZE = 20 # number of candidate words to consider for each clue
 
@@ -1637,3 +1639,125 @@ class RequirementsCBJWithNoGoodLearningAgent(RequirementsCSPAgent):
       self.no_goods_learned += 1
 
     return None, self.conflict_sets[variable]
+
+
+# tf-idf for requirements decomposition agent
+class RequirementsTFIDFAgent():
+  def __str__(self):
+    return "Requirements TF-IDF Agent"
+
+
+  def __init__(self, spec):
+    self.spec = spec
+
+    self.documents = {}
+    self.idf = {}
+    self.requirement_vectors = {}
+    self.build_corpus()
+    self.compute_idf()
+    self.compute_vectors()
+
+
+  def tokenize(self, text):
+    words = re.findall(r'\b\w+\b', text.lower())
+
+    return [word for word in words if word not in STOP_WORDS]
+
+
+  def build_corpus(self):
+    self.documents = {}
+
+    for requirement in (self.spec.requirements.values()):
+      self.documents[requirement.req_id] = self.tokenize(requirement.get_requirement_text())
+
+
+  def compute_idf(self):
+    self.idf = {}
+    all_docs = list(self.documents.values())
+    N = len(all_docs)
+    vocabulary = set()
+
+    for doc in all_docs:
+      vocabulary.update(doc)
+
+    for term in vocabulary:
+      df = sum(1 for doc in all_docs if term in doc)
+      self.idf[term] = (
+        math.log((N + 1) / (1 + df)) + 1 # smoothing to avoid division by zero and to ensure that terms that appear in all documents do not get an IDF of zero
+      )
+
+
+  def compute_tf(self, terms):
+    if not terms:
+      return {}
+
+    counts = Counter(terms)
+    total_terms = len(terms)
+    tf = {}
+
+    for term, freq in counts.items():
+      tf[term] = freq / total_terms
+
+    return tf
+
+
+  def create_tfidf_vector(self, tokens):
+    tf = self.compute_tf(tokens)
+    vector = {}
+
+    for term, tf_value in tf.items():
+      vector[term] = tf_value * self.idf.get(term, 0)
+
+    return vector
+
+
+  def compute_vectors(self):
+    for requirement_id, tokens in self.documents.items():
+      self.requirement_vectors[requirement_id] = self.create_tfidf_vector(tokens)
+
+
+  def cosine_similarity(self, vec1, vec2):
+    terms = (set(vec1.keys()) | set(vec2.keys()))
+    dot_product = sum(vec1.get(term, 0) * vec2.get(term, 0) for term in terms)
+    norm1 = math.sqrt(sum(value ** 2 for value in vec1.values()))
+    norm2 = math.sqrt(sum(value ** 2 for value in vec2.values()))
+
+    if not norm1 or not norm2:
+      return 0.0
+    else:
+      return dot_product / (norm1 * norm2)
+
+
+  # this will rank the candidate parent requirements for a given child requirement based on their similarity to the child requirement vector using cosine similarity.
+  def rank_parent_candidates(self, requirement):
+    child_vector = self.requirement_vectors.get(requirement.req_id, {})
+    ranked = []
+    candidates = (requirement.get_parent_candidates(self.spec))
+    for parent in candidates:
+      if parent is None:
+        continue
+
+      parent_vector = (self.requirement_vectors.get(parent.req_id, {}))
+      score = self.cosine_similarity(child_vector, parent_vector)
+      ranked.append((parent, score))
+
+    ranked.sort(key=lambda item: item[1], reverse=True)
+
+    return ranked
+
+
+  def decompose(self):
+    for requirement in self.spec.requirements.values():
+      candidates = self.rank_parent_candidates(requirement)
+
+      if not candidates:
+        print(f"No candidates found for requirement {requirement.req_id}. Skipping...")
+        continue
+
+      # highest-ranked parent requirement is selected as the parent for the current child requirement
+      parent, score = candidates[0]
+
+      print(f"Assigning parent {parent.req_id} to child {requirement.req_id} with score {score:.4f}")
+
+      requirement.add_parent(parent)
+      

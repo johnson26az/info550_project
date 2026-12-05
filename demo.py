@@ -34,13 +34,14 @@ from problems import Crossword, CrosswordPuzzle, Specification
 from algorithms import GreedyRandomAgent, TFIDF_VSM_CosineSimilarityAgent
 from algorithms import Word2VecAgent, BacktrackingWithForwardCheckingAgent, CBJWithNoGoodLearningAgent
 from algorithms import RequirementsBacktrackingWithForwardCheckingAgent, RequirementsCBJWithNoGoodLearningAgent
+from algorithms import RequirementsTFIDFAgent
 
 from pathlib import Path
 
 # constansts for which agent and problem to run
 IS_RANDOM_AGENT = False # set to True to run the random agent else False to run the Word2Vec agent
-SOLVE_CROSSWORD = True # set to True to run the crossword puzzle else False to run the requirements problem
-SOLVE_REQUIREMENTS = False # set to True to run the requirements problem else False to run the crossword puzzle
+SOLVE_CROSSWORD = False # set to True to run the crossword puzzle else False to run the requirements problem
+SOLVE_REQUIREMENTS = True # set to True to run the requirements problem else False to run the crossword puzzle
 
 # constants for requirements problem
 INPUT_FILE_NAME = 'requirements_only.csv'
@@ -310,3 +311,31 @@ else:
 
         print(f"{agent_req_cbj.__str__()} solution:")
         agent_req_cbj.print_solution(solution)
+
+
+        # TF-IDF requirement decomposition demo
+        spec.reset_requirement_relationships()
+        req_tfidf_agent = RequirementsTFIDFAgent(spec)
+        print("\n\n")
+        print(f"Running {req_tfidf_agent.__str__()}...")
+
+        start_time = time.perf_counter()
+        req_tfidf_agent.decompose()
+        elapsed_seconds = time.perf_counter() - start_time
+
+        req_tfidf_solution = {
+            requirement.req_id: {
+                parent.req_id for parent in requirement.parents
+            }
+            for requirement in spec.requirements.values()
+        }
+        precision, recall, f1_score = spec.precision_recall_f1(
+            req_tfidf_solution,
+            requirements_solution
+        )
+        print(f"Precision: {precision:.2f}, Recall: {recall:.2f}, F1: {f1_score:.2f}")
+        print_elapsed_time(elapsed_seconds)
+        print("\nRequirements TF-IDF decomposition:")
+        for req_id, parent_ids in req_tfidf_solution.items():
+            if parent_ids:
+                print(f"{req_id} -> {', '.join(sorted(parent_ids))}")
