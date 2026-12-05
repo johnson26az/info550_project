@@ -30,6 +30,7 @@ crossword = {
             14: "Take on staff",
             15: "Along a central line",
             16: "Step counter",
+            18: "Boy, famillarly",
             19: "Breating",
             20: "Warm up",
             22: "Tennis divider",
