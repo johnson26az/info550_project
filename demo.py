@@ -27,7 +27,7 @@ algorithm and one player uses another. If your problem is snake, you might show 
 #######################################################################
 
 from crosswords.puzzle01 import crossword as crossword01
-from crosswords.puzzle03 import crossword as crossword02
+from crosswords.puzzle05 import crossword as crossword02
 
 from problems import Crossword, CrosswordPuzzle, Specification
 
@@ -40,7 +40,7 @@ from pathlib import Path
 
 # constansts for which agent and problem to run
 IS_RANDOM_AGENT = False # set to True to run the random agent else False to run the Word2Vec agent
-SOLVE_CROSSWORD = False # set to True to run the crossword puzzle else False to run the requirements problem
+SOLVE_CROSSWORD = True # set to True to run the crossword puzzle else False to run the requirements problem
 SOLVE_REQUIREMENTS = True # set to True to run the requirements problem else False to run the crossword puzzle
 
 # constants for requirements problem
@@ -58,6 +58,15 @@ def print_elapsed_time(elapsed_seconds):
     print(f"Elapsed time: {elapsed_seconds / 60:.3f} minutes\n")
 
 
+def print_agent_solution(agent, solution):
+    if solution is None:
+        print(f"\n{agent} did not find a solution.")
+        return
+
+    print(f"\n{agent} found a solution:")
+    agent.print_solution(solution)
+
+
 def test_word2vec_agent():
     print("\nTesting Word2VecAgent...")
 
@@ -69,12 +78,12 @@ def test_word2vec_agent():
     puzzle = CrosswordPuzzle(crossword)
 
     # verifying the numbering and slots
-    print("\n====VALIDATION=====")
+    print("\nVALIDATION")
     print("slots valid:", puzzle.validate_slots())
 
     agent = Word2VecAgent(puzzle)
 
-    print("\n====DOMAIN GENERATION TEST=====")
+    print("\nDOMAIN GENERATION TEST")
     for variable in puzzle.variables:
         clue = crossword.get_clue(variable)
 
@@ -145,9 +154,14 @@ if IS_RANDOM_AGENT:
 
     start_time = time.perf_counter()
     solution = None
+    mismatches = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
         spec.reset_requirement_relationships()
         solution = random_agent.solve()
+        if solution is None:
+            print(f"Attempt {attempt}: agent did not return a solution.")
+            continue
+
         is_correct, mismatches = spec.check_requirement_solution(
             solution, requirements_solution
         )
@@ -171,8 +185,7 @@ if IS_RANDOM_AGENT:
     elapsed_seconds = time.perf_counter() - start_time
     print_elapsed_time(elapsed_seconds)
 
-    print(f"{random_agent.__str__()} solution:")
-    random_agent.print_solution(solution)
+    print_agent_solution(random_agent, solution)
 else:
     if SOLVE_CROSSWORD:
         CORRECT_SOLUTION = [list(row) for row in crossword01["solution_grid"]]
@@ -202,13 +215,7 @@ else:
             elapsed_seconds = time.perf_counter() - start_time
             print_elapsed_time(elapsed_seconds)
 
-        if solution:
-            print("\nAgent found a solution:")
-            bactrackingwforwardagent.print_solution(solution)
-        else:
-            print("\nAgent did not find a solution.")
-            print("Agent's last attempted solution:")
-            bactrackingwforwardagent.print_solution(solution)
+        print_agent_solution(bactrackingwforwardagent, solution)
 
         print("\n\n")
 
@@ -218,13 +225,7 @@ else:
 
         solution = cbjagent.solve()
 
-        if solution:
-            print("\nAgent found a solution:")
-            cbjagent.print_solution(solution)
-        else:
-            print("\nAgent did not find a solution.")
-            print("Agent's last attempted solution:")
-            cbjagent.print_solution(solution)
+        print_agent_solution(cbjagent, solution)
 
 
         # TF-IDF, VSM, cosine similarity demo
@@ -234,13 +235,7 @@ else:
 
         solution = tfidf_agent.solve()
 
-        if solution is not None:
-            print("\nAgent found a solution:")
-            tfidf_agent.print_solution(solution)
-        else:
-            print("\nAgent did not find a solution.")
-            print("Agent's last attempted solution:")
-            tfidf_agent.print_solution(solution)
+        print_agent_solution(tfidf_agent, solution)
 
 
     if SOLVE_REQUIREMENTS: # requirements problem
@@ -284,8 +279,7 @@ else:
         elapsed_seconds = time.perf_counter() - start_time
         print_elapsed_time(elapsed_seconds)
 
-        print(f"{agent_req_backtracking.__str__()} solution:")
-        agent_req_backtracking.print_solution(solution)
+        print_agent_solution(agent_req_backtracking, solution)
 
 
         # for the CBJ agent
@@ -310,8 +304,7 @@ else:
         elapsed_seconds = time.perf_counter() - start_time
         print_elapsed_time(elapsed_seconds)
 
-        print(f"{agent_req_cbj.__str__()} solution:")
-        agent_req_cbj.print_solution(solution)
+        print_agent_solution(agent_req_cbj, solution)
 
 
         # TF-IDF requirement decomposition demo
