@@ -1,8 +1,6 @@
-# added the networkx, node2vec, and gensim libraries to support graph embedding and word embedding functionalities
+# added the gensim to load the pretrained word2vec model
 numpy==1.26.4
 scipy==1.13.1
 opencv-python==4.10.0.84
 matplotlib
-networkx==2.8.8
-node2vec==0.4.6
 gensim==4.3.3

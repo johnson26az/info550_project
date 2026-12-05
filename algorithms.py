@@ -331,7 +331,9 @@ resources for understanding and using the Word2Vec model
 # Word2Vec implementation
 import gensim.downloader as api
 import numpy as np
-import re, os, gc
+import re, os, gc, math
+
+from collections import Counter
 
 TOP_DOMAIN_SIZE = 20 # number of candidate words to consider for each clue
 
@@ -881,6 +883,296 @@ class CBJWithNoGoodLearningAgent(CSPAgent):
         self.no_goods_learned += 1
 
     return None, set(self.conflict_sets[variable])
+
+
+'''
+Implementation of the Information Retrieval agent
+'''
+class TFIDFAgent():
+  def __str__(self):
+    return "TF-IDF Agent"
+
+
+  def __init__(self, puzzle):
+    self.puzzle = puzzle
+
+    self.word_documents = {}
+    self.word_vectors = {}
+
+    self.documents = {}
+    self.idf = {}
+
+    self.clue_vectors = {}
+
+    self.build_corpus()
+    self.build_word_documents()
+    self.compute_idf()
+    self.compute_vectors()
+    self.rank_domains()
+
+
+  # since this cannot use external libraties to build the documents. instead, we will use the
+  # clues and the word bank to build the corpus for the TF-IDF model.
+  def build_corpus(self):
+    self.documents = {}
+
+    for variable in self.puzzle.variables:
+      clue = self.puzzle.get_clue(variable)
+      self.documents[variable] = self.tokenize(clue)
+
+
+  # this will build the documents for each word in the word bank.  each document will be a single word, since the word bank is a list of words.
+  def build_word_documents(self):
+    self.word_documents = {}
+
+    for word in self.puzzle.crossword.get_word_bank():
+      tokens = []
+
+      # using character trigrams to build the document for each word.  this will help to capture the character-level features of the words, which is important for the crossword puzzle.
+      for i in range(len(word) - 2):
+        tokens.append(word[i:i+3].lower())
+
+      self.word_documents[word] = tokens
+
+
+  def tokenize(self, text):
+    return re.findall(r'\b\w+\b', text.lower())
+
+
+  def compute_idf(self):
+    self.idf = {}
+    all_docs = (
+      list(self.documents.values()) + list(self.word_documents.values())
+    )
+
+    N = len(all_docs)
+    vocabulary = set()
+
+    for doc in all_docs:
+      vocabulary.update(doc)
+
+    for term in vocabulary:
+      df = sum(1 for doc in all_docs if term in doc)
+      self.idf[term] = math.log(N / (1 + df))
+
+
+  def compute_tf(self, terms):
+    if not terms:
+      return {}
+
+    counts = Counter(terms)
+    total_terms = len(terms)
+    tf = {}
+
+    for term, freq in counts.items():
+      tf[term] = freq / total_terms
+
+    return tf
+
+
+  def create_tfidf_vector(self, tokens):
+    tf = self.compute_tf(tokens)
+    vector = {}
+
+    for term, tf_value in tf.items():
+      vector[term] = tf_value * self.idf.get(term, 0)
+
+    return vector
+
+
+  # this will compute the TF-IDF vector representation for each clue in the crossword puzzle.
+  def compute_vectors(self):
+    for variable, tokens in self.documents.items():
+      self.clue_vectors[variable] = self.create_tfidf_vector(tokens)
+
+    for word, tokens in self.word_documents.items():
+      self.word_vectors[word] = self.create_tfidf_vector(tokens)
+
+
+  # this will rank the domain values for each slot in the crossword puzzle based on their similarity to the clue vector using cosine similarity.
+  def cosine_similarity(self, vec1, vec2):
+    terms = (set(vec1.keys()) | set(vec2.keys()))
+    dot_product = sum(vec1.get(term, 0) * vec2.get(term, 0) for term in terms)
+    norm1 = math.sqrt(sum(value ** 2 for value in vec1.values()))
+    norm2 = math.sqrt(sum(value ** 2 for value in vec2.values()))
+
+    if not norm1 or not norm2:
+      return 0.0
+    else:
+      return dot_product / (norm1 * norm2)
+
+
+  # this will rank the domain values for a given slot based on their similarity to the clue vector using cosine similarity.
+  def rank_domain(self, variable):
+    clue_vector = self.clue_vectors.get(variable, {})
+    ranked = []
+
+    for value in self.puzzle.get_domain(variable):
+      if isinstance(value, tuple):
+        word = value[0]
+      else:
+        word = value
+
+      word_vector = self.word_vectors.get(word, {})
+      score = self.cosine_similarity(clue_vector, word_vector)
+      ranked.append((word, score))
+
+    ranked.sort(key=lambda item: item[1], reverse=True)
+
+    return ranked
+
+  # this will rank the domains for each slot in the crossword puzzle using the TF-IDF model.
+  def rank_domains(self):
+    for variable in self.puzzle.variables:
+      ranked_domain = self.rank_domain(variable)
+      self.puzzle.set_domain(variable, ranked_domain)
+
+      # for debugging and analysis, print the top candidates for each slot
+      print(
+        f"{variable} "
+        f"({self.puzzle.get_length(variable)}) "
+        f"-> {ranked_domain[:5]}"
+      )
+
+
+  def order_domain_values(self, variable, domains):
+    ranked = sorted(
+      domains[variable],
+      key=lambda item: item[1],
+      reverse=True
+    )
+
+    return [word for word, score in ranked]
+
+
+  '''
+  utility functions. copied from CSPAgent for consistency and completeness checking, as well as domain ordering and variable selection.
+  '''
+  def apply_solution_to_grid(self, solution):
+    crossword = self.puzzle.crossword
+  
+    for variable, word in solution.items():
+      cells = self.puzzle.get_cells(variable)
+        
+      for (row, col), letter in zip(cells, word):
+        crossword.set_cell_letter(row, col, letter)
+
+
+  def print_solution(self, solution):
+    grid = [row.copy() for row in self.puzzle.crossword.grid]
+
+    for variable, word in solution.items():
+      cells = self.puzzle.get_cells(variable)
+      for (row, col), letter in zip(cells, word):
+        grid[row][col] = letter
+
+    print("\nAGENT's SOLUTION\n")
+    for row in grid:
+      print("".join(row))
+
+
+class TFIDFCSPAgent(TFIDFAgent):
+  def is_complete(self, assignment):
+    return len(assignment) == len(self.puzzle.variables)
+
+
+  def is_consistent(self, variable, word, assignment):
+    required_length = (self.puzzle.get_length(variable))
+
+    if len(word) != required_length:
+      return False
+
+    if word in assignment.values():
+      return False
+
+    for neighbor in self.puzzle.get_neighbors(variable):
+      if neighbor not in assignment:
+        continue
+
+      i, j = self.puzzle.get_intersections(variable, neighbor)
+      neighbor_word = assignment[neighbor]
+
+      if word[i] != neighbor_word[j]:
+        return False
+
+    return True
+
+
+class TFIDF_VSM_CosineSimilarityAgent(TFIDFCSPAgent):
+  def __str__(self):
+    return "TF-IDF VSM Cosine Similarity Agent"
+
+
+  def __init__(self, puzzle):
+    super().__init__(puzzle)
+    self.solution = None
+    self.vsm = {
+      "clue_vectors": self.clue_vectors,
+      "word_vectors": self.word_vectors
+    }
+
+    # for statistics
+    self.nodes_expanded = 0
+    self.backtracks = 0
+
+
+  def select_unassigned_variable_mrv(self, assignment, domains):
+    unassigned = [
+      variable
+      for variable in self.puzzle.variables
+      if variable not in assignment
+    ]
+
+    return min(
+      unassigned,
+      key=lambda variable:
+      len(domains[variable])
+    )
+
+
+  def solve(self):
+    assignment = {}
+    domains = {
+      variable: list(self.puzzle.get_domain(variable))
+      for variable in self.puzzle.variables
+    }
+        
+    while not self.is_complete(assignment):
+      self.nodes_expanded += 1
+      variable = self.select_unassigned_variable_mrv(assignment, domains)
+
+      assigned = False
+
+      # debug
+      print(f"Selecting: {variable}")
+
+      for word in self.order_domain_values(variable, domains):
+        print(f"Trying {variable} -> {word}")
+
+        if self.is_consistent(variable, word, assignment):
+          assignment[variable] = word
+          assigned = True
+          break
+        
+        if not assigned:
+          self.backtracks += 1
+
+          # for debugging and analysis, print the statistics of the search process
+          print(f"Nodes expanded: {self.nodes_expanded}")
+          print(f"Backtracks: {self.backtracks}")
+
+          return None
+
+    self.solution = assignment
+    self.apply_solution_to_grid(assignment)
+    self.print_solution(assignment)
+
+    # for debugging and analysis, print the statistics of the search process
+    print(f"Nodes expanded: {self.nodes_expanded}")
+    print(f"Backtracks: {self.backtracks}")
+
+    return assignment
+  
 
 
 '''

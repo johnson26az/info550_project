@@ -27,11 +27,11 @@ algorithm and one player uses another. If your problem is snake, you might show 
 #######################################################################
 
 from crosswords.puzzle01 import crossword as crossword01
-from crosswords.puzzle05 import crossword as crossword02
+from crosswords.puzzle03 import crossword as crossword02
 
 from problems import Crossword, CrosswordPuzzle, Specification
 
-from algorithms import GreedyRandomAgent
+from algorithms import GreedyRandomAgent, TFIDF_VSM_CosineSimilarityAgent
 from algorithms import Word2VecAgent, BacktrackingWithForwardCheckingAgent, CBJWithNoGoodLearningAgent
 from algorithms import RequirementsBacktrackingWithForwardCheckingAgent, RequirementsCBJWithNoGoodLearningAgent
 
@@ -39,8 +39,8 @@ from pathlib import Path
 
 # constansts for which agent and problem to run
 IS_RANDOM_AGENT = False # set to True to run the random agent else False to run the Word2Vec agent
-SOLVE_CROSSWORD = False # set to True to run the crossword puzzle else False to run the requirements problem
-SOLVE_REQUIREMENTS = True # set to True to run the requirements problem else False to run the crossword puzzle
+SOLVE_CROSSWORD = True # set to True to run the crossword puzzle else False to run the requirements problem
+SOLVE_REQUIREMENTS = False # set to True to run the requirements problem else False to run the crossword puzzle
 
 # constants for requirements problem
 INPUT_FILE_NAME = 'requirements_only.csv'
@@ -173,16 +173,16 @@ if IS_RANDOM_AGENT:
     random_agent.print_solution(solution)
 else:
     if SOLVE_CROSSWORD:
-        CORRECT_SOLUTION = [list(row) for row in crossword02["solution_grid"]]
+        CORRECT_SOLUTION = [list(row) for row in crossword01["solution_grid"]]
 
         # testing calls
         #test_word2vec_agent()
 
         # creating the crossword puzzle object
         cw = Crossword(
-            grid = crossword02["grid"], # loads the grid
-            clues = crossword02["clues"], # loads the clues
-            word_bank = crossword02["word_bank"] # loads the word bank
+            grid = crossword01["grid"], # loads the grid
+            clues = crossword01["clues"], # loads the clues
+            word_bank = crossword01["word_bank"] # loads the word bank
         )
         cw.print_grid()
         #cw.print_clues()
@@ -223,6 +223,23 @@ else:
             print("\nAgent did not find a solution.")
             print("Agent's last attempted solution:")
             cbjagent.print_solution(solution)
+
+
+        # TF-IDF, VSM, cosine similarity demo
+        tfidf_agent = TFIDF_VSM_CosineSimilarityAgent(puzzle)
+        print("\n\n")
+        print(f"Running {tfidf_agent.__str__()}...")
+
+        solution = tfidf_agent.solve()
+
+        if solution is not None:
+            print("\nAgent found a solution:")
+            tfidf_agent.print_solution(solution)
+        else:
+            print("\nAgent did not find a solution.")
+            print("Agent's last attempted solution:")
+            tfidf_agent.print_solution(solution)
+
 
     if SOLVE_REQUIREMENTS: # requirements problem
         # try to see if the input file exists
